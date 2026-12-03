@@ -220,6 +220,10 @@ export function Linked({ text }: { text: string }) {
  * its columns to fill the frame. Cells stay on one line,
  * which keeps the rows of every column level with each other.
  *
+ * The first column stays put beside the scroller, so each row keeps its name
+ * while the rest slide under it. It takes no more than half the frame; a
+ * longer first cell is cut short rather than leaving nothing to scroll.
+ *
  * The frame and its rounded clip are on a view around the scroller, not on the
  * scroller itself: `overflow: 'hidden'` on a ScrollView replaces the `scroll`
  * its layout depends on, and the columns are then squeezed to the phone's
@@ -232,31 +236,42 @@ export function Linked({ text }: { text: string }) {
  * thread. A press inside the scroller takes the touch instead, and the scroll
  * view is free to cancel it and scroll. */
 function Table({ table, onHold }: { table: Extract<Block, { kind: 'table' }>; onHold: () => void }) {
-  return (
-    <View style={styles.table}>
-    <ScrollView horizontal contentContainerStyle={styles.tableFill}>
-      <Pressable accessibilityHint="Hold to copy" delayLongPress={350} onLongPress={onHold} style={styles.tableInner}>
-      {table.head.map((title, col) => {
-        const align = { textAlign: table.align[col] ?? 'left' };
-        return (
-          <View key={col} style={[styles.tableColumn, col > 0 && styles.tableColumnRule]}>
-            <View style={[styles.tableCell, styles.tableHead]}>
-              <Text style={[styles.tableText, styles.strong, align]} numberOfLines={1}>
-                <Runs runs={title} flat />
-              </Text>
-            </View>
-            {table.rows.map((row, at) => (
-              <View key={at} style={[styles.tableCell, styles.tableRowRule]}>
-                <Text style={[styles.tableText, align]} numberOfLines={1}>
-                  <Runs runs={row[col] ?? []} flat />
-                </Text>
-              </View>
-            ))}
+  const column = (title: Run[], col: number) => {
+    const align = { textAlign: table.align[col] ?? 'left' };
+    return (
+      <View key={col} style={[styles.tableColumn, col > 1 && styles.tableColumnRule]}>
+        <View style={[styles.tableCell, styles.tableHead]}>
+          <Text style={[styles.tableText, styles.strong, align]} numberOfLines={1}>
+            <Runs runs={title} flat />
+          </Text>
+        </View>
+        {table.rows.map((row, at) => (
+          <View key={at} style={[styles.tableCell, styles.tableRowRule]}>
+            <Text style={[styles.tableText, align]} numberOfLines={1}>
+              <Runs runs={row[col] ?? []} flat />
+            </Text>
           </View>
-        );
-      })}
+        ))}
+      </View>
+    );
+  };
+  const rest = table.head.slice(1);
+  return (
+    <View style={[styles.table, styles.tableInner]}>
+      <Pressable
+        accessibilityHint="Hold to copy"
+        delayLongPress={350}
+        onLongPress={onHold}
+        style={rest.length ? styles.tableSticky : styles.tableInner}>
+        {column(table.head[0], 0)}
       </Pressable>
-    </ScrollView>
+      {rest.length > 0 && (
+        <ScrollView horizontal style={styles.tableScroll} contentContainerStyle={styles.tableFill}>
+          <Pressable accessibilityHint="Hold to copy" delayLongPress={350} onLongPress={onHold} style={styles.tableInner}>
+            {rest.map((title, at) => column(title, at + 1))}
+          </Pressable>
+        </ScrollView>
+      )}
     </View>
   );
 }
@@ -301,6 +316,8 @@ const styles = StyleSheet.create({
   codeBlock: { ...surface.well, borderRadius: size.radius },
   table: { borderWidth: 1, borderColor: t.border, borderRadius: size.radius, overflow: 'hidden' },
   tableFill: { flexGrow: 1 },
+  tableScroll: { flexGrow: 1, flexShrink: 1 },
+  tableSticky: { flexShrink: 0, maxWidth: '50%', borderRightWidth: 1, borderRightColor: t.rule },
   tableInner: { flexGrow: 1, flexDirection: 'row' },
   tableColumn: { flexGrow: 1, minWidth: 56 },
   tableColumnRule: { borderLeftWidth: 1, borderLeftColor: t.rule },

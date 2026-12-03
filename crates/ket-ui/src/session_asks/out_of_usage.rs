@@ -20,8 +20,11 @@ use gpui::{
     AnyElement, AsyncApp, Context, KeyDownEvent, MouseButton, Pixels, WeakEntity, Window, div,
     prelude::*, px, relative,
 };
+use ket_core::agent_model::Choice;
 use ket_core::handoff::{Brief, Depth, Why, brief_of_session, label};
-use ket_core::limits::{Limit, Scope, hand_choices, stop_sentence, waited};
+use ket_core::limits::{
+    Limit, Scope, hand_choices, model_choices, stop_sentence, stop_title, waited,
+};
 
 use crate::Shell;
 use crate::paint::paint;
@@ -69,6 +72,11 @@ pub(crate) struct OutOfUsage {
     /// Whom ket offers the task to — see [`offered`]. `None` when there is
     /// nobody, and only waiting is offered.
     to: Option<String>,
+    /// For a stop at one model's limit, the agent's other models: any of
+    /// them carries on in this tab. Empty for a plan's limit.
+    models: Vec<Choice>,
+    /// Which of `models` is chosen.
+    model: usize,
     /// The hand-over, once Use is pressed.
     handing: Option<Handing>,
 }
@@ -157,12 +165,15 @@ impl Shell {
             return;
         }
         let to = offered(self.hand_choices(&agent));
+        let models = model_choices(&agent, &session, &limit);
         self.asks.usage.dialog = Some(OutOfUsage {
             terminal,
             agent,
             session,
             limit,
             to,
+            models,
+            model: 0,
             handing: None,
         });
         self.tick_out_of_usage(cx);
@@ -275,6 +286,27 @@ impl Shell {
         {
             state.answered.insert(dialog.session, dialog.limit.since_ms);
         }
+    }
+
+    /// Puts the tab's agent on the model chosen, by its own command typed
+    /// into its terminal: the way past one model's limit. The stop counts as
+    /// answered; the host takes it off the session once the change is made.
+    fn out_of_usage_model(&mut self, cx: &mut Context<Self>) {
+        let line = self.asks.usage.dialog.as_ref().and_then(|dialog| {
+            let model = dialog.models.get(dialog.model)?;
+            ket_core::agent_model::switch_command(&dialog.agent, &model.id)
+        });
+        let (Some(line), Some(dialog)) = (line, self.asks.usage.dialog.take()) else {
+            return;
+        };
+        let (session, since_ms) = (dialog.session, dialog.limit.since_ms);
+        self.asks.usage.answered.insert(session.clone(), since_ms);
+        self.submit_to_terminal_then(dialog.terminal, &line, cx, move |shell, went, _| {
+            if !went {
+                shell.out_of_usage_unanswer(&session, since_ms);
+            }
+        });
+        cx.notify();
     }
 
     /// Unfolds the question into the hand-over, its brief read at the
@@ -438,8 +470,9 @@ impl Shell {
         }
     }
 
-    /// Handles a key while the question is up: Escape waits, Enter unfolds
-    /// the hand-over, and ⌘Enter in it sends.
+    /// Handles a key while the question is up: Escape waits, Enter switches
+    /// model where another would carry on and otherwise unfolds the
+    /// hand-over, and ⌘Enter in it sends.
     pub(crate) fn out_of_usage_key(
         &mut self,
         event: &KeyDownEvent,
@@ -450,9 +483,11 @@ impl Shell {
         };
         let handing = dialog.handing.is_some();
         let offered = dialog.to.is_some();
+        let models = !dialog.models.is_empty();
         let command = event.keystroke.modifiers.platform;
         match event.keystroke.key.as_str() {
             "escape" => self.out_of_usage_wait(cx),
+            "enter" if !handing && models => self.out_of_usage_model(cx),
             "enter" if !handing && offered => self.out_of_usage_unfold(cx),
             "enter" if !handing => self.out_of_usage_wait(cx),
             "enter" if command => self.out_of_usage_send(cx),
@@ -483,7 +518,7 @@ impl Shell {
         // The gauge leads the title in the quota's own orange: a limit is a
         // state, and that is what colour is kept for. Closing waits, as
         // Escape does.
-        let title = header("out-of-usage-close", "Out of usage")
+        let title = header("out-of-usage-close", stop_title(&dialog.limit))
             .mark(Icon::Gauge, paint(t.quota.hot))
             .on_close(cx.listener(|this, _, _, cx| this.out_of_usage_wait(cx)))
             .render(t);
@@ -507,18 +542,53 @@ impl Shell {
                 )
         });
 
+        // One model's limit: the agent's other models, and the chosen one
+        // as the way on. Another agent is the second choice then, and
+        // waiting is the ✕ and Escape.
+        let chosen = dialog.models.get(dialog.model);
+        let models = chosen.map(|_| {
+            let group = button_group("out-of-usage-model").fill().children(
+                dialog.models.iter().enumerate().map(|(at, model)| {
+                    segment(("out-of-usage-model", at), model.label.clone())
+                        .selected(at == dialog.model)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(dialog) = this.asks.usage.dialog.as_mut() {
+                                dialog.model = at;
+                            }
+                            cx.notify();
+                        }))
+                }),
+            );
+            div()
+                .flex()
+                .flex_col()
+                .child(field::label("Model", t))
+                .child(group.render(t))
+        });
+        let model_button = chosen.map(|model| {
+            button("out-of-usage-model-use", format!("Use {}", model.label))
+                .primary()
+                .hint("⏎")
+                .render(t)
+                .on_click(cx.listener(|this, _, _, cx| this.out_of_usage_model(cx)))
+        });
+
         let mut wait_button = button("out-of-usage-wait", "Wait for it");
-        if dialog.to.is_none() {
+        if dialog.to.is_none() && chosen.is_none() {
             wait_button = wait_button.primary().hint("⏎");
         }
-        let wait_button = wait_button
-            .render(t)
-            .on_click(cx.listener(|this, _, _, cx| this.out_of_usage_wait(cx)));
+        let wait_button = (chosen.is_none() || dialog.to.is_none()).then(|| {
+            wait_button
+                .render(t)
+                .on_click(cx.listener(|this, _, _, cx| this.out_of_usage_wait(cx)))
+        });
         let use_button = dialog.to.as_deref().map(|to| {
-            button("out-of-usage-use", format!("Use {}", label(to)))
-                .primary()
-                .leading(crate::ui::agent::provider(to, t).0)
-                .hint("⏎")
+            let mut use_button = button("out-of-usage-use", format!("Use {}", label(to)))
+                .leading(crate::ui::agent::provider(to, t).0);
+            if chosen.is_none() {
+                use_button = use_button.primary().hint("⏎");
+            }
+            use_button
                 .render(t)
                 .on_click(cx.listener(|this, _, _, cx| this.out_of_usage_unfold(cx)))
         });
@@ -527,7 +597,13 @@ impl Shell {
             .child(title)
             .child(body(stop_sentence(&who, &dialog.limit, now), t))
             .children(wait)
-            .child(footer().child(wait_button).children(use_button))
+            .children(models)
+            .child(
+                footer()
+                    .children(wait_button)
+                    .children(use_button)
+                    .children(model_button),
+            )
     }
 
     /// The second step: who takes the task, what it is told, where.

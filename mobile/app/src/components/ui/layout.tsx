@@ -178,14 +178,23 @@ const RULED_RADIUS = 16;
  * A card of rows, each a `ruled` Row, with a rule between each two that
  * starts where the rows' words do, so the tiles stand clear of it.
  */
-export function RuledCard({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
+export function RuledCard({
+  children,
+  unmarked,
+  style,
+}: {
+  children: ReactNode;
+  /** Its rows lead with no mark, so each rule runs from the row's inset. */
+  unmarked?: boolean;
+  style?: StyleProp<ViewStyle>;
+}) {
   const rows = Children.toArray(children);
   return (
     <View style={[surface.panel, styles.ruled, style]}>
       {rows.map((row, at) => (
         // Each row's own key, so a row keeps its state as others come and go.
         <Fragment key={isValidElement(row) && row.key !== null ? row.key : at}>
-          {at > 0 ? <View style={styles.rule} /> : null}
+          {at > 0 ? <View style={[styles.rule, unmarked && { marginLeft: ROW_INSET }]} /> : null}
           {row}
         </Fragment>
       ))}

@@ -1,17 +1,19 @@
 // What a blackout draws — see lib/blackout.ts: an empty sky over every
 // screen, saying when ket comes back and that only the desktop can let the
-// phone in sooner. Nothing on it can be pressed: there is no way round a
+// phone in sooner. Nothing on it does anything: there is no way round a
 // blackout from the phone, and the cover says so by offering none.
 //
-// The sky is the Needs you tab's, without its planet (components/Horizon),
-// and the words stand in it the way that tab's do.
+// The sky is the Needs you tab's, without its planet, and the words stand
+// in it the way that tab's do. It is something to play with while the phone
+// is shut (components/Sky): it leans with the phone, and a tap or a swipe
+// lights it up. The words let a finger through to it.
 
 import { useEffect } from 'react';
 import { Keyboard, StyleSheet, View } from 'react-native';
 
 import { clockOf, setCovered, useBlackout } from '../lib/blackout';
 import { size, t } from '../lib/theme';
-import { StarField } from './Horizon';
+import { StarField } from './Sky';
 import { Prose } from './ui';
 
 /** Over every screen, under the app lock: the cover while a blackout is on,
@@ -33,7 +35,7 @@ export function BlackoutGate() {
   return (
     <View style={styles.cover} accessibilityViewIsModal>
       <StarField />
-      <View style={styles.words}>
+      <View style={styles.words} pointerEvents="none">
         <Prose color={t.text} style={styles.title}>
           {`ket is off until ${clockOf(blackout.shut.until)}.`}
         </Prose>

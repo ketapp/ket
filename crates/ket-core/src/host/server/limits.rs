@@ -32,7 +32,7 @@ use crate::agent_hooks::{HookEvent, HookReport, StatusLine};
 use crate::agent_status::{PaneAgentStatus, TurnEnd};
 use crate::conversation::{Ended, Transcript};
 use crate::event::AgentState;
-use crate::limits::{Hit, Ledger, Limit, Mark, classify, resets_at};
+use crate::limits::{Hit, Ledger, Limit, Mark, Scope, classify, resets_at};
 use crate::rate_limits::{Provider, RateWindow};
 
 /// How often the ledger is tended.
@@ -140,6 +140,11 @@ pub(super) trait Sessions {
     /// Which of them the usage a window publishes is read for, spelled as
     /// [`Self::account`] spells it.
     fn usage_account(&self, agent: &str) -> String;
+    /// The model the session is on now, as [`crate::agent_model`] reads it;
+    /// empty when nothing says.
+    fn model(&self, _agent: &str, _session: &str) -> String {
+        String::new()
+    }
 }
 
 /// The agents' real files.
@@ -169,6 +174,12 @@ impl Sessions for Files {
                 .unwrap_or_default(),
             _ => String::new(),
         }
+    }
+
+    fn model(&self, agent: &str, session: &str) -> String {
+        crate::agent_model::settings(agent, Some(session))
+            .map(|settings| settings.model)
+            .unwrap_or_default()
     }
 
     fn usage_account(&self, agent: &str) -> String {
@@ -410,7 +421,8 @@ fn unstick(host: &Host, watch: &mut Watch, sessions: &dyn Sessions, now_ms: u64)
 }
 
 /// Keeps the ledger true to the panes, and the panes to the ledger: a
-/// session that is running tools again loses its mark, a reset time that has
+/// session that is running tools again loses its mark, as does one moved off
+/// the model whose limit stopped it, a reset time that has
 /// since been said is filled in, old marks go, and every pane's status says
 /// what its session is stopped at. Returns whether the ledger changed.
 fn tend(host: &Host, sessions: &dyn Sessions, slow: bool, now_ms: u64) -> bool {
@@ -420,6 +432,8 @@ fn tend(host: &Host, sessions: &dyn Sessions, slow: bool, now_ms: u64) -> bool {
     // What the panes say about the marked sessions.
     let mut going = Vec::new();
     let mut undated = Vec::new();
+    // Stopped at one model's limit: over once the session is on another.
+    let mut switchable = Vec::new();
     {
         let ledger = lock(&host.limits.ledger);
         for pane in &panes {
@@ -431,7 +445,12 @@ fn tend(host: &Host, sessions: &dyn Sessions, slow: bool, now_ms: u64) -> bool {
             };
             if pane.state == AgentState::ExecutingTool && pane.at_ms > limit.since_ms {
                 going.push((pane.agent.clone(), session.to_owned()));
-            } else if slow && limit.resets_at_ms.is_none() {
+                continue;
+            }
+            if slow && limit.scope == Scope::Model && harness(&pane.agent) == "claude" {
+                switchable.push((pane.agent.clone(), session.to_owned(), limit.said.clone()));
+            }
+            if slow && limit.resets_at_ms.is_none() {
                 let hit = Hit {
                     scope: limit.scope,
                     window: limit.window,
@@ -440,7 +459,11 @@ fn tend(host: &Host, sessions: &dyn Sessions, slow: bool, now_ms: u64) -> bool {
             }
         }
     }
-    // Read outside the ledger's lock: this opens files.
+    // Read outside the ledger's lock: these open files.
+    going.extend(switchable.into_iter().filter_map(|(agent, session, said)| {
+        let lifted = crate::limits::claude::lifted(&said, &sessions.model(&agent, &session));
+        lifted.then_some((agent, session))
+    }));
     let dated: Vec<_> = undated
         .into_iter()
         .filter_map(|(pane, session, hit)| {

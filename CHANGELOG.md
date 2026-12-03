@@ -13,6 +13,45 @@ words; no internal names, no commit hashes. ket reads this file
 
 ## Unreleased
 
+### Improved
+
+- Closing a file with unsaved changes asks first, with the usual Save,
+  Don't Save and Cancel. A new file that has never been saved asks whether
+  to save it, and Save goes on to ask where. Close Others and its siblings
+  leave unsaved files open and say so.
+- The sidebar's filter has Unread, as on the phone: it lists the worktrees
+  whose agent has answered since you last looked, and any you marked
+  unread. One you open from it stays in the list, faded, until you change
+  the filter. All is no longer a segment: press the lit one again to list
+  everything.
+- On your phone, a chat that picks up again after six hours or more of quiet
+  says when, over the message that picked it up: "Yesterday 9:03 AM", as
+  Messages does. Not for Grok chats, which keep no times.
+- On your phone, each window in the Usage tab is a bar rather than a ring,
+  with when it resets beside its name. The bar warms as it fills: grey while
+  there is plenty left, then yellow, orange and red from 70%.
+- On your phone, the mark beside a message you send moves with it: the ring
+  turns while it sends, the clock flashes while it waits in the
+  agent's queue, and the tick draws itself once it arrives. The bubble takes
+  a touch of the same colour, amber while queued and red if it never
+  arrived, and fades back as the message goes in.
+- On your phone, the stars behind a blackout are something to play with.
+  Tilt the phone and the near ones slide further than the far ones, and the
+  whole sky turns slowly. Tap for a ring of colour that lights each star it
+  crosses and leaves a green afterglow, like an old tube, or swipe to throw
+  a shooting star. They hold still under Reduce Motion.
+
+### Fixed
+
+- When Claude runs out of one model, such as Fable, ket says which model
+  and offers your other models first: Switch model on your phone, and a
+  choice of model in the question on your Mac. Before, it read as Claude
+  being out of usage altogether, and stayed that way after you changed
+  model.
+- On your phone, a Claude chat started in Auto or another mode shows that
+  mode on its pill from the first message, rather than the sliders that
+  mean the mode isn't known.
+
 ## 0.3.0 — 2026-11-26
 
 ### New

@@ -10,9 +10,10 @@ import { Fragment, memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { FileChip, ImagesChip, SentFiles } from './Attachments';
-import { bubble, StatusMark } from './ChatRows';
+import { bubble, commandWords, Fill, Ink } from './ChatRows';
 import { Linked, Words } from './Markdown';
 import { AgentMark, Chevron } from './icons';
+import { StatusMark, type Tone } from './StatusMark';
 import { type Attachment, fileName, splitFiles } from '../lib/attach';
 import { font, size, t } from '../lib/theme';
 
@@ -59,12 +60,22 @@ function ToolRun({ turns, onCopy }: { turns: Turn[]; onCopy: (text: string) => v
  * is the same object until it changes — see `join`. */
 export const TurnView = memo(OneTurn);
 
+/** A message of yours that has just reached the conversation, and what it
+ * showed until then, in the chat's foot. */
+export type Arrival = { from: Tone; at: number };
+
+/** What a message arriving now changes from: nothing for one drawn later, as
+ * the list comes back to it. */
+const fresh = (arrived?: Arrival) => (arrived && Date.now() - arrived.at < 2_000 ? arrived.from : undefined);
+
 function OneTurn({
   turn,
   agent,
   carried,
   onCopy,
+  last,
   delivered,
+  arrived,
 }: {
   turn: Turn;
   agent: string;
@@ -72,11 +83,15 @@ function OneTurn({
    * them. */
   carried?: Attachment[];
   onCopy: (text: string) => void;
+  /** The newest message of yours, whose mark the tick is. */
+  last?: boolean;
   delivered?: boolean;
+  arrived?: Arrival;
 }) {
   // A tool line opened to its whole text — shut again when the list hands
   // this cell to another turn.
   const [open, setOpen] = useRecyclingState(false, [turn]);
+  const [from] = useRecyclingState(() => fresh(arrived), [turn]);
   switch (turn.kind) {
     case Turn_Kind.USER: {
       // Files the desktop named under the words, as files; images by their
@@ -84,12 +99,18 @@ function OneTurn({
       const { words, files } = splitFiles(turn.text);
       const images = carried ? 0 : (turn.images ?? 0);
       const plain = !carried && images === 0 && files.length === 0;
-      const said = words ? (
-        <Text style={styles.youText}>
-          <Linked text={words} />
-        </Text>
-      ) : null;
-      const mark = delivered ? <StatusMark status="delivered" /> : null;
+      const text = words
+        ? (commandWords(words, agent) ?? (
+            <Text style={styles.youText}>
+              <Linked text={words} />
+            </Text>
+          ))
+        : null;
+      // Changing from what it showed in the foot, when it has just arrived.
+      const said = text && from ? <Ink from={from}>{text}</Ink> : text;
+      const fill = from ? <Fill tone="plain" from={from} /> : null;
+      // Kept on the newest message with no tick, for the tick to shrink away.
+      const mark = last || from ? <StatusMark status={delivered ? 'delivered' : 'none'} from={from} /> : null;
       return (
         <Pressable
           accessibilityHint="Hold to copy"
@@ -99,6 +120,7 @@ function OneTurn({
         >
           {plain ? (
             <>
+              {fill}
               {mark}
               {said}
             </>
@@ -107,6 +129,7 @@ function OneTurn({
               {carried ? <SentFiles files={carried} /> : files.map((path) => <FileChip key={path} name={fileName(path)} />)}
               {said || images > 0 ? (
                 <View style={styles.bubble}>
+                  {fill}
                   {mark}
                   {images > 0 ? <ImagesChip count={images} /> : null}
                   {said}

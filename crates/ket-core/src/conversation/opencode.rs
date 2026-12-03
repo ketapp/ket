@@ -334,7 +334,9 @@ fn read_1(database: &Path, session: &str, after: u64) -> Result<Read_> {
         if last && !finished {
             break;
         }
+        let from = turns.len();
         turns_of(message, parts, &mut turns);
+        super::dated(&mut turns, from, *at);
         if *at == next_at {
             next_skip += 1;
         } else {
@@ -387,6 +389,7 @@ fn turns_of(message: &serde_json::Value, parts: &[serde_json::Value], turns: &mu
                     text: tool_line("Task", Some(&input)),
                     tool: "Task".to_owned(),
                     images: 0,
+                    at_ms: 0,
                 });
             }
             _ => {}
@@ -406,6 +409,7 @@ fn push_tool(name: &str, input: Option<&serde_json::Value>, turns: &mut Vec<Turn
             text: tool_line(name, input.as_ref()),
             tool: name.to_owned(),
             images: 0,
+            at_ms: 0,
         });
     }
 }

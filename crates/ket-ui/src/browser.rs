@@ -26,6 +26,7 @@ use crate::browser_view::NativeBrowser;
 use crate::fonts::Prose as _;
 use crate::input::{Style, TextInput, is_text, text_field};
 use crate::paint::paint;
+use crate::system_browsers::SystemBrowser;
 use crate::tabs::{PaneId, Tab, TabKind};
 #[cfg(target_os = "macos")]
 use crate::ui::TITLE;
@@ -234,11 +235,16 @@ pub(crate) enum LinkAction {
     Ket,
     /// Whatever the system opens URLs with.
     System,
-    /// Copy the link's full URL to the clipboard.
+    /// Another browser installed here, named outright.
+    Other(SystemBrowser),
+    /// Copy the link's full URL, or the command, to the clipboard.
     Copy,
+    /// Run a clicked command in a new terminal tab beside the terminal.
+    Run,
 }
 
-/// The menu a clicked terminal link opens, and what it was opened for.
+/// The menu a clicked terminal link or command opens, and what it was
+/// opened for.
 pub(crate) struct LinkMenu {
     menu: OpenMenu<LinkAction>,
     uri: String,
@@ -258,14 +264,15 @@ const LINK_CAPTION_CHARS: usize = 36;
 const STILL_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
 
 impl LinkMenu {
+    /// A link's menu with no other browser in it, as the tests want it.
+    #[cfg(test)]
     fn new(uri: String, pane: PaneId, at: Point<Pixels>) -> Self {
-        let caption: String = if uri.chars().count() > LINK_CAPTION_CHARS {
-            let head: String = uri.chars().take(LINK_CAPTION_CHARS - 1).collect();
-            format!("{head}…")
-        } else {
-            uri.clone()
-        };
-        let entries = vec![
+        Self::link(uri, pane, at, Vec::new())
+    }
+
+    /// A link's menu, offering `others` after the default browser.
+    fn link(uri: String, pane: PaneId, at: Point<Pixels>, others: Vec<SystemBrowser>) -> Self {
+        let mut entries = vec![
             MenuEntry::Item(browser_mark(MenuItem::new(
                 LinkAction::Ket,
                 "Open in ket Browser",
@@ -274,8 +281,45 @@ impl LinkMenu {
                 MenuItem::new(LinkAction::System, "Open in Default Browser")
                     .icon(Icon::ExternalLink),
             ),
-            MenuEntry::Item(MenuItem::new(LinkAction::Copy, "Copy Link").icon(Icon::Copy)),
         ];
+        entries.extend(others.into_iter().map(|browser| {
+            MenuEntry::Item(
+                MenuItem::new(
+                    LinkAction::Other(browser),
+                    format!("Open in {}", browser.name),
+                )
+                .icon(Icon::ExternalLink),
+            )
+        }));
+        entries.push(MenuEntry::Item(
+            MenuItem::new(LinkAction::Copy, "Copy Link").icon(Icon::Copy),
+        ));
+        Self::with(uri, pane, at, entries)
+    }
+
+    /// The menu for a command clicked in a terminal: run it, or copy it.
+    fn command(command: String, pane: PaneId, at: Point<Pixels>) -> Self {
+        let entries = vec![
+            MenuEntry::Item(
+                MenuItem::new(LinkAction::Run, "Run in New Terminal").icon(Icon::Terminal),
+            ),
+            MenuEntry::Item(MenuItem::new(LinkAction::Copy, "Copy Command").icon(Icon::Copy)),
+        ];
+        Self::with(command, pane, at, entries)
+    }
+
+    fn with(
+        uri: String,
+        pane: PaneId,
+        at: Point<Pixels>,
+        entries: Vec<MenuEntry<LinkAction>>,
+    ) -> Self {
+        let caption: String = if uri.chars().count() > LINK_CAPTION_CHARS {
+            let head: String = uri.chars().take(LINK_CAPTION_CHARS - 1).collect();
+            format!("{head}…")
+        } else {
+            uri.clone()
+        };
         Self {
             menu: OpenMenu::new("terminal-link".into(), None, LINK_MENU_W, entries)
                 .with_header(caption)
@@ -345,7 +389,14 @@ impl Shell {
     /// the pointer.
     pub(crate) fn open_link_menu(&mut self, uri: String, pane: PaneId, at: Point<Pixels>) {
         self.menu = None;
-        self.link_menu = Some(LinkMenu::new(uri, pane, at));
+        let others = crate::system_browsers::installed();
+        self.link_menu = Some(LinkMenu::link(uri, pane, at, others));
+    }
+
+    /// The menu for a command clicked in a terminal: Run or Copy.
+    pub(crate) fn open_command_menu(&mut self, command: String, pane: PaneId, at: Point<Pixels>) {
+        self.menu = None;
+        self.link_menu = Some(LinkMenu::command(command, pane, at));
     }
 
     fn run_link_action(&mut self, action: LinkAction, cx: &mut Context<Self>) {
@@ -358,7 +409,9 @@ impl Shell {
                 self.persist_layout();
             }
             LinkAction::System => cx.open_url(&open.uri),
+            LinkAction::Other(browser) => browser.open(&open.uri),
             LinkAction::Copy => cx.write_to_clipboard(open.clipboard_item()),
+            LinkAction::Run => self.run_in_new_terminal(open.pane, open.uri, cx),
         }
         cx.notify();
     }

@@ -10,6 +10,7 @@ import type { Tone } from './ChatBar';
 import { FloatMenu, type Place, placeOf } from './FloatMenu';
 import { Bolt, Check, Pause, Pencil, Shield, Sliders } from './icons';
 import { ModelSheet } from './ModelSheet';
+import { Spinner } from './ui/marks';
 import type { HostConnection } from '../lib/connection';
 import { font, t } from '../lib/theme';
 import { PRESSED, surface } from './ui/surface';
@@ -99,13 +100,11 @@ export function useSessionPicks({
   const currentMode = modes?.choices.find((choice) => choice.id === modes.current);
   const modelLabel = settings?.models.find((choice) => choice.id === settings.model)?.label;
   const effortLabel = settings?.efforts.find((choice) => choice.id === settings.effort)?.label;
-  const pillLabel = switching
-    ? `${switching}…`
-    : modelLabel
-      ? effortLabel
-        ? `${modelLabel} · ${effortLabel}`
-        : modelLabel
-      : (currentMode?.label ?? 'Mode');
+  const pillLabel = modelLabel
+    ? effortLabel
+      ? `${modelLabel} · ${effortLabel}`
+      : modelLabel
+    : (currentMode?.label ?? 'Mode');
   // A pick from the sheet or the mode menu: `act` has the desktop make it,
   // and `made` is what then stands in until the snapshot reports it.
   const pickWith = async (label: string, act: () => Promise<boolean>, made: Landed) => {
@@ -190,7 +189,7 @@ export function SessionPill({ picks, connected, busy }: { picks: SessionPicks; c
         activeOpacity={PRESSED}
         style={styles.pill}
       >
-        <ModeGlyph id={switching ? '' : (modes?.current ?? '')} />
+        {switching ? <Spinner size={15} color={t.dim} /> : <ModeGlyph id={modes?.current ?? ''} />}
         <Text style={[styles.pillText, settings && { maxWidth: 150 }]} numberOfLines={1}>
           {picks.pillLabel}
         </Text>

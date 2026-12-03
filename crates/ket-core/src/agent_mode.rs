@@ -115,12 +115,12 @@ pub fn modes(agent: &str, session: Option<&str>) -> Option<Modes> {
 const MODE_TAIL: u64 = 256 * 1024;
 
 /// Claude's permission mode in `session`: the newest `permission-mode`
-/// record at its transcript's end, or `None` when none is there — a session
-/// started in Default writes none until the mode first changes.
+/// record or prompt at its transcript's end, or `None` when neither is
+/// there — a session nobody has sent a prompt to yet.
 pub fn claude_mode(session: &str) -> Option<String> {
     let path = crate::conversation::claude_transcript(session)?;
     let bytes = tail(&path, MODE_TAIL)?;
-    let marker = b"\"permission-mode\"";
+    let marker = b"\"permissionMode\"";
     let mut found = None;
     for line in bytes.split(|&b| b == b'\n') {
         if !line.windows(marker.len()).any(|w| w == marker) {
@@ -129,7 +129,11 @@ pub fn claude_mode(session: &str) -> Option<String> {
         let Ok(record) = serde_json::from_slice::<serde_json::Value>(line) else {
             continue;
         };
-        if record.get("type").and_then(|t| t.as_str()) != Some("permission-mode") {
+        // The record of a change, or a prompt, which says the mode it was
+        // sent in: all there is for a session started in a mode by a flag
+        // or a setting, which never changed it.
+        let kind = record.get("type").and_then(|t| t.as_str());
+        if !matches!(kind, Some("permission-mode" | "user")) {
             continue;
         }
         if let Some(mode) = record.get("permissionMode").and_then(|m| m.as_str()) {

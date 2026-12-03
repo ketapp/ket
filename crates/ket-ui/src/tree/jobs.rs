@@ -8,11 +8,11 @@
 //! job's a check, a cross for one that failed, or a square for one stopped.
 //! The name is what the agent said the job was for, else its command.
 //!
-//! Each row is a control of its own — the shared row's surface, its hover and
-//! its pointer — and only the row answers the pointer, never the worktree
-//! above it, whose hover is kept for a card of its own. Under the pointer a
-//! running job's time gives way to its Stop, and a server's to Open as well,
-//! and the command it runs comes up beside it.
+//! A row dresses as a subagent's does — no fill and no pointer, since a click
+//! on it mostly lands where you already are — and only the row answers the
+//! pointer, never the worktree above it, whose hover is kept for a card of its
+//! own. Under the pointer a running job's time gives way to its Stop, and a
+//! server's to Open as well.
 
 use gpui::{
     AnyElement, Context, ElementId, IntoElement, ParentElement, Pixels, SharedString,
@@ -22,8 +22,8 @@ use ket_core::id::WorktreeId;
 use ket_core::jobs::{Job, Outcome};
 use ket_core::theme::Theme;
 
-use super::branch::branch_of;
-use super::{BADGE, ELBOW_RUN, SUBAGENT_ROW_H, Selection, mark_axis};
+use super::branch::branch;
+use super::{BADGE, ELBOW_RUN, Selection, mark_axis};
 use crate::Shell;
 use crate::fonts::Prose;
 use crate::paint::{alpha, paint};
@@ -31,12 +31,15 @@ use crate::ui::ICON_GAP;
 use crate::ui::button::icon_button;
 use crate::ui::chip::signal_tag;
 use crate::ui::icon::{Icon, sized_icon};
-use crate::ui::row::sized_row;
 use crate::ui::tooltip::{Side, tooltip};
 
 /// A job's node: an icon where a subagent has its dot, a step larger so a
 /// ring and a globe still read as themselves.
-const NODE_ICON: Pixels = px(9.0);
+const NODE_ICON: Pixels = px(8.0);
+
+/// The breath between the elbow's end and a job's icon. A dot can meet the
+/// elbow, but an open glyph like a check reads as joined to it.
+const NODE_GAP: Pixels = px(2.0);
 
 impl Shell {
     /// The rows for `jobs`, numbered on from `first` in a tree whose last row
@@ -84,7 +87,7 @@ impl Shell {
                     paint(t.text.dim)
                 };
                 let command = job.command.lines().next().unwrap_or_default().to_owned();
-                let name = job.description.clone().unwrap_or_else(|| command.clone());
+                let name = job.description.clone().unwrap_or(command);
 
                 let label = div()
                     .flex()
@@ -107,19 +110,6 @@ impl Shell {
                             .text_color(words)
                             .child(SharedString::from(name)),
                     );
-                let label = tooltip(
-                    ElementId::from(SharedString::from(format!("{key}-tip"))),
-                    label.into_any_element(),
-                    command,
-                    Side::Right,
-                    // The command, while the pointer is on the row and not on
-                    // one of its buttons, which have tooltips of their own.
-                    self.hovered_job.as_ref() == Some(&(key.clone(), None)),
-                    t,
-                )
-                .flex()
-                .flex_1()
-                .min_w_0();
 
                 let trailing = match (job.ended, hovered) {
                     (None, true) => self.job_actions(pi, wi, worktree, pane, job, &key, cx),
@@ -148,15 +138,13 @@ impl Shell {
 
                 let pane_key = pane.clone();
                 let hover_key = key.clone();
-                // The shared row's surface, its gap taken off: the node and
-                // the label are placed against the worktree's own columns.
-                let row = sized_row(ElementId::from(key), false, SUBAGENT_ROW_H, t).gap(px(0.0));
-                branch_of(row, first + n, last, end, t)
+                branch(ElementId::from(key), first + n, last, end, t)
                     .child(
                         div()
                             .flex_none()
                             .size(NODE_ICON)
-                            .mr(label_x - node_x - NODE_ICON)
+                            .ml(NODE_GAP)
+                            .mr(label_x - node_x - NODE_GAP - NODE_ICON)
                             .child(sized_icon(node, NODE_ICON, ink)),
                     )
                     .child(label)

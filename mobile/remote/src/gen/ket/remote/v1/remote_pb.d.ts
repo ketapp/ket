@@ -3795,6 +3795,14 @@ export declare type Turn = Message<"ket.remote.v1.Turn"> & {
    * @generated from field: uint32 images = 4;
    */
   images: number;
+
+  /**
+   * Since 1.42. When it was said, Unix milliseconds. Zero when the desktop
+   * can't tell, as for Grok's.
+   *
+   * @generated from field: uint64 at_ms = 5;
+   */
+  atMs: bigint;
 };
 
 /**

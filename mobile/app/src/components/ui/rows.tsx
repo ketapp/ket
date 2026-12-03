@@ -135,6 +135,7 @@ export function Row({
   prompt,
   ruled,
   wrap,
+  beside,
   actions,
   onPress,
   onLongPress,
@@ -175,6 +176,9 @@ export function Row({
   /** Its line runs on to as many lines as it needs, the row growing round
    * it from the top, for a setting whose line says what it does. */
   wrap?: boolean;
+  /** Its detail on the title's line, after it, rather than under it: for a
+   * row whose second line is its children — a meter's. */
+  beside?: boolean;
   /** What a screen reader offers on it beyond a tap: what holding it does. */
   actions?: { name: string; label: string; run: () => void }[];
   onPress?: () => void;
@@ -212,7 +216,7 @@ export function Row({
       {mark !== undefined ? (
         <View style={[ruled ? styles.tileSlot : styles.mark, faded && (ruled ? styles.fadedRuled : styles.faded)]}>{mark}</View>
       ) : null}
-      <View style={shared.rowText}>
+      <View style={[shared.rowText, beside && styles.besideText]}>
         <Text
           style={[
             styles.name,
@@ -245,7 +249,7 @@ export function Row({
             }
           </Wipe>
         ) : detail || lead ? (
-          detailText(detail ?? '', detailColor)
+          detailText(detail ?? '', detailColor, beside ? styles.besideDetail : undefined)
         ) : null}
       </View>
       {meta}
@@ -396,7 +400,7 @@ const styles = StyleSheet.create({
   },
   // Subagents hang under the name as their own row, so their tree can stand
   // in the mark's column and their label starts where the name does.
-  rowWithTree: { flexDirection: 'column', alignItems: 'stretch', gap: 3 },
+  rowWithTree: { flexDirection: 'column', alignItems: 'stretch', justifyContent: 'center', gap: 3 },
   rowMain: { flexDirection: 'row', alignItems: 'center', gap: MARK_GAP },
   ruledRow: { gap: TILE_GAP, borderRadius: 0 },
   wrapRow: { alignItems: 'flex-start', paddingVertical: 14 },
@@ -404,6 +408,8 @@ const styles = StyleSheet.create({
   fadedRuled: { opacity: 0.5 },
   ruledName: { fontFamily: font.chromeMedium, lineHeight: 18 },
   ruledDetail: { fontSize: size.label, lineHeight: 18 },
+  besideText: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
+  besideDetail: { flex: 1, fontSize: size.detail },
   ruledCursor: { height: 12 },
   rowChevron: { marginRight: -16 * CHEVRON_RIGHT },
   marker: { position: 'absolute', left: 0, top: 12, bottom: 12, width: 3, borderRadius: 2, backgroundColor: t.marker },

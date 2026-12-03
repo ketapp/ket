@@ -87,10 +87,9 @@ describe('ModelSheet', () => {
   test('marks a pick going through and holds the rest until it lands', async () => {
     const { props, view } = sheet({ pending: 'Sonnet' });
     const shown = await view;
-    expect(shown.getByText('Sonnet…')).toBeTruthy();
     expect(shown.getByText('Switching to Sonnet…')).toBeTruthy();
     // The tick moves to the pick from the tap, not once it lands.
-    expect(shown.getByLabelText('Sonnet…').props.accessibilityState).toMatchObject({ checked: true });
+    expect(shown.getByLabelText('Sonnet').props.accessibilityState).toMatchObject({ checked: true });
     expect(shown.getByLabelText('Opus').props.accessibilityState).toMatchObject({ checked: false });
     await fireEvent.press(shown.getByText('Haiku'));
     expect(props.onModel).not.toHaveBeenCalled();

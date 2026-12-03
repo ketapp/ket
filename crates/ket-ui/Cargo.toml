@@ -67,6 +67,9 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "NSRunningApplication",
     "NSView",
     "NSWindow",
+    # Which other browsers a terminal link's menu can offer — see
+    # `src/system_browsers.rs`.
+    "NSWorkspace",
 ] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = [
     "std",
@@ -78,6 +81,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
     # The frames `src/browser_view.rs` places a browser tab's slot with.
     "NSGeometry",
     "NSString",
+    "NSURL",
 ] }
 # A still of a browser pane's page, for ket's menus to draw over while the
 # live page is hidden. See `src/browser_snapshot.rs`. Already in the tree

@@ -20,11 +20,11 @@ import { font, t, tint } from '../lib/theme';
 
 /** The glyphs' size and the rows' pitch. */
 const GLYPH = 10;
-const ROW = 12;
+export const ROW = 12;
 
 /** A cell's width: the code face's advance, Fira Code's, is 0.615 of its
  * size. */
-const CELL = GLYPH * 0.615;
+export const CELL = GLYPH * 0.615;
 
 /** Where the planet's top sits, as a share of the field's height from the
  * top. The copy sits above it. */
@@ -49,7 +49,7 @@ const TURNS = 9;
 /** How long the glyphs hold before they flicker, and the halo before it
  * shimmers: whole ticks, so every tick that changes them changes them
  * fully. */
-const FLICKER = 0.5;
+export const FLICKER = 0.5;
 const SHIMMER = 0.25;
 
 /** Glyphs, brightest first within each ink. */
@@ -58,7 +58,7 @@ const MID = ['*', '+', '=', 'o'];
 const LOW = ['.', ':', '-', '~'];
 
 /** A cell: its glyph and which ink — bright, mid, low — or a space. */
-type Cell = [string, number] | null;
+export type Cell = [string, number] | null;
 
 /** The planet, filling the view it is given, in `ink`. */
 export function Horizon({ ink = t.text }: { ink?: string }) {
@@ -72,15 +72,15 @@ export function Horizon({ ink = t.text }: { ink?: string }) {
   return <Glyphs ink={ink} shown={focused} planet />;
 }
 
-/** The sky alone: the planet's stars with no planet under them, filling the
- * view it is given. For what is drawn over every screen rather than on one —
- * the blackout cover — so it asks no screen whether it is in focus. */
-export function StarField({ ink = t.text }: { ink?: string }) {
+/** The sky alone, flat and still but for its twinkling: the planet's stars
+ * with no planet under them. What components/Sky draws under Reduce Motion. */
+export function FlatSky({ ink = t.text }: { ink?: string }) {
   return <Glyphs ink={ink} shown planet={false} />;
 }
 
-/** The field, ticking while it is `shown`. */
-function Glyphs({ ink, shown, planet }: { ink: string; shown: boolean; planet: boolean }) {
+/** The seconds a field is into its motion, ticking while it is `shown`, and
+ * the size it was laid out at. */
+export function useMotion(shown: boolean) {
   const still = useReducedMotion();
   const [tick, setTick] = useState(0);
   const [area, setArea] = useState({ width: 0, height: 0 });
@@ -101,8 +101,14 @@ function Glyphs({ ink, shown, planet }: { ink: string; shown: boolean; planet: b
     setArea((was) => (was.width === width && was.height === height ? was : { width, height }));
   }, []);
 
+  return { seconds: still ? 7 : tick / FPS, area, onLayout };
+}
+
+/** The field, ticking while it is `shown`. */
+function Glyphs({ ink, shown, planet }: { ink: string; shown: boolean; planet: boolean }) {
+  const { seconds, area, onLayout } = useMotion(shown);
   const inks = [ink, tint(ink, 0.62), tint(ink, 0.3)];
-  const rows = area.width > 0 ? field(area.width, area.height, still ? 7 : tick / FPS, planet) : [];
+  const rows = area.width > 0 ? field(area.width, area.height, seconds, planet) : [];
   return (
     <View
       accessible
@@ -114,7 +120,7 @@ function Glyphs({ ink, shown, planet }: { ink: string; shown: boolean; planet: b
     >
       {rows.map((cells, row) => {
         const line = runs(cells);
-        return <Row key={row} signature={line.map(([text, ink]) => `${ink}${text}`).join('\u001f')} line={line} inks={inks} />;
+        return <Row key={row} signature={signature(line)} line={line} inks={inks} />;
       })}
     </View>
   );
@@ -123,10 +129,24 @@ function Glyphs({ ink, shown, planet }: { ink: string; shown: boolean; planet: b
 /** One row. Rendered again only when its glyphs or inks changed: a row of
  * sky holds still between the stars' twinkles, so most ticks redraw only
  * the planet. */
-const Row = memo(
-  function Row({ line, inks }: { signature: string; line: [string, number | null][]; inks: string[] }) {
+export const Row = memo(
+  function Row({
+    line,
+    inks,
+    top,
+  }: {
+    signature: string;
+    line: [string, number | null][];
+    inks: string[];
+    /** Where the row sits, in a view that places its own rows. */
+    top?: number;
+  }) {
     return (
-      <Text style={styles.row} allowFontScaling={false} numberOfLines={1}>
+      <Text
+        style={top === undefined ? styles.row : [styles.row, styles.placed, { top }]}
+        allowFontScaling={false}
+        numberOfLines={1}
+      >
         {line.map(([text, ink], index) => (
           <Text key={index} style={{ color: ink === null ? 'transparent' : inks[ink] }}>
             {text}
@@ -137,6 +157,12 @@ const Row = memo(
   },
   (before, after) => before.signature === after.signature && before.inks === after.inks,
 );
+
+/** What a row draws, as one string: a row is drawn again only when this
+ * changes. */
+export function signature(line: [string, number | null][]): string {
+  return line.map(([text, ink]) => `${ink}${text}`).join('\u001f');
+}
 
 /** One frame of the field, `seconds` into its motion. Without `planet` it
  * is sky from top to bottom: the same stars, in the same places. */
@@ -177,10 +203,8 @@ export function field(width: number, height: number, seconds: number, planet = t
         if (hash(col, row, shimmer) < reach * reach * 0.55) {
           cells[col] = distance < radius + 16 ? ['=', 1] : ['.', 2];
         }
-      } else if (hash(col, row, 5) < 0.012) {
-        // Stars: fixed places, each twinkling on its own beat.
-        const twinkle = hash(col, row, flicker);
-        cells[col] = twinkle > 0.85 ? ['+', 1] : twinkle > 0.4 ? ['.', 2] : ['·', 2];
+      } else {
+        cells[col] = star(col, row, flicker);
       }
     }
     grid.push(cells);
@@ -188,8 +212,16 @@ export function field(width: number, height: number, seconds: number, planet = t
   return grid;
 }
 
+/** The star in a cell of sky, if it holds one: stars keep fixed places, each
+ * twinkling on its own beat, `flicker` being the beat's number. */
+export function star(col: number, row: number, flicker: number): Cell {
+  if (hash(col, row, 5) >= 0.012) return null;
+  const twinkle = hash(col, row, flicker);
+  return twinkle > 0.85 ? ['+', 1] : twinkle > 0.4 ? ['.', 2] : ['·', 2];
+}
+
 /** A row as runs of one ink, spaces riding on the run before them. */
-function runs(cells: Cell[]): [string, number | null][] {
+export function runs(cells: Cell[]): [string, number | null][] {
   const out: [string, number | null][] = [];
   for (const cell of cells) {
     const last = out[out.length - 1];
@@ -202,7 +234,7 @@ function runs(cells: Cell[]): [string, number | null][] {
 
 /** A stable pseudo-random number in 0..1 for a cell at a step, the one the
  * desktop uses, so the field is steady between the steps of its flicker. */
-function hash(x: number, y: number, step: number): number {
+export function hash(x: number, y: number, step: number): number {
   let n = (Math.imul(x, 374_761_393) + Math.imul(y, 668_265_263) + Math.imul(step, 1_274_126_177)) | 0;
   n = Math.imul(n ^ (n >>> 13), 1_103_515_245);
   n ^= n >>> 16;
@@ -212,4 +244,5 @@ function hash(x: number, y: number, step: number): number {
 const styles = StyleSheet.create({
   field: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, overflow: 'hidden' },
   row: { fontFamily: font.code, fontSize: GLYPH, lineHeight: ROW, letterSpacing: 0, color: t.dim },
+  placed: { position: 'absolute', left: 0 },
 });

@@ -210,7 +210,7 @@ export const t: Tokens = (() => {
 export const light = stored?.light ?? false;
 
 /** Two colours mixed, `amount` of the way from `a` to `b`. */
-function mix(a: string, b: string, amount: number): string {
+export function mix(a: string, b: string, amount: number): string {
   const ca = parseInt(a.slice(1), 16);
   const cb = parseInt(b.slice(1), 16);
   const channel = (shift: number) => {

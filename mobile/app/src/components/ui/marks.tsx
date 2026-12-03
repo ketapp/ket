@@ -1,8 +1,9 @@
 // Small marks: a project's badge with its glyph, an agent's tile, tags,
-// chips and dots.
+// chips, dots and a spinner.
 
-import { type ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type TextStyle } from 'react-native';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import Svg, { Circle, Ellipse, G, Line, Path, Polygon, Polyline, Rect } from 'react-native-svg';
 
 import { GLYPHS, type Glyph, type GlyphPart } from '../../lib/glyphs';
@@ -115,6 +116,33 @@ export function Tag({
 
 /** A dot in a state's colour. `hollow` is a ring of it: the state is not
  * there now — a desktop that is offline, or still being reached. */
+/** A ring turning while something is on its way: a photo going out, a pick
+ * the desktop has yet to confirm. */
+export function Spinner({ size: side = 30, color = t.text }: { size?: number; color?: string }) {
+  const turn = useSharedValue(0);
+  useEffect(() => {
+    turn.set(withRepeat(withTiming(360, { duration: 900, easing: Easing.linear }), -1));
+  }, [turn]);
+  const turning = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.get()}deg` }] }));
+  return (
+    <Animated.View style={turning}>
+      <Svg width={side} height={side} viewBox="0 0 30 30">
+        <Circle cx={15} cy={15} r={12} fill="none" stroke={tint(color, 0.25)} strokeWidth={2.5} />
+        <Circle
+          cx={15}
+          cy={15}
+          r={12}
+          fill="none"
+          stroke={color}
+          strokeWidth={2.5}
+          strokeLinecap="round"
+          strokeDasharray="24 75.4"
+        />
+      </Svg>
+    </Animated.View>
+  );
+}
+
 export function Dot({ color, size: side = 7, hollow }: { color: string; size?: number; hollow?: boolean }) {
   return (
     <View
@@ -211,39 +239,6 @@ export function AgentTile({
     <Tile tone={tone} ring={ring} fill={worn?.tile} faded={faded} label={label} size={side}>
       {agent ? <AgentGlyph agent={agent} size={glyph} color={ink} /> : <TerminalGlyph size={glyph + 1} color={ink} weight={2} />}
     </Tile>
-  );
-}
-
-/**
- * How much of a plan's window is used, as a ring a tile's size: a track of
- * the raised fill, and an arc in `color` from the top round to `share` (0
- * to 1). It stands in a row's mark slot, where an agent's tile would.
- */
-export function Ring({ share, color, label, size: side = TILE }: { share: number; color: string; label?: string; size?: number }) {
-  const stroke = side / 8;
-  const r = side / 2 - stroke / 2 - 1;
-  const round = 2 * Math.PI * r;
-  const arc = (Number.isFinite(share) ? Math.min(1, Math.max(0, share)) : 0) * round;
-  const mid = side / 2;
-  return (
-    <View accessible={label !== undefined} accessibilityLabel={label}>
-      <Svg width={side} height={side}>
-        <Circle cx={mid} cy={mid} r={r} fill="none" stroke={t.elevated} strokeWidth={stroke} />
-        {arc > 0 ? (
-          <Circle
-            cx={mid}
-            cy={mid}
-            r={r}
-            fill="none"
-            stroke={color}
-            strokeWidth={stroke}
-            strokeLinecap="round"
-            strokeDasharray={[arc, round]}
-            transform={`rotate(-90 ${mid} ${mid})`}
-          />
-        ) : null}
-      </Svg>
-    </View>
   );
 }
 

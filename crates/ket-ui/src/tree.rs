@@ -518,13 +518,16 @@ pub(crate) fn distinct_paths(
         .filter(move |path| seen.insert(*path))
 }
 
+/// How faint a row is under Unread once it has been read there — the
+/// phone's 0.55.
+pub(crate) const READ_UNDER_UNREAD: f32 = 0.55;
+
 /// Which worktrees the sidebar lists: every one, or only those in one state.
 ///
-/// The segments' order is the order of the counts `Shell::sidebar` keeps, so
-/// the discriminant doubles as the index.
+/// The discriminant is the index of its count in `Shell::sidebar`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum SidebarFilter {
-    /// Everything, grouped by project.
+    /// Everything, grouped by project: no segment lit.
     #[default]
     All = 0,
     /// Something is happening: an agent at work, a busy shell, a merge.
@@ -533,12 +536,16 @@ pub(crate) enum SidebarFilter {
     Waiting = 2,
     /// Nothing happening, including a run that ended badly.
     Idle = 3,
+    /// An agent answered and nobody has looked since, or someone marked it
+    /// unread — the phone's Unread.
+    Unread = 4,
 }
 
 impl SidebarFilter {
-    /// Every filter, in the switch's order.
-    pub(crate) const ALL: [SidebarFilter; 4] = [
-        SidebarFilter::All,
+    /// The switch's segments, in order. All has none: the lit one pressed
+    /// again lists everything.
+    pub(crate) const SEGMENTS: [SidebarFilter; 4] = [
+        SidebarFilter::Unread,
         SidebarFilter::Running,
         SidebarFilter::Waiting,
         SidebarFilter::Idle,
@@ -551,10 +558,12 @@ impl SidebarFilter {
             SidebarFilter::Running => "Running",
             SidebarFilter::Waiting => "Waiting",
             SidebarFilter::Idle => "Idle",
+            SidebarFilter::Unread => "Unread",
         }
     }
 
-    /// The one filter, other than `All`, that a row in this state falls in.
+    /// The one state filter — Running, Waiting or Idle — a row in this
+    /// state falls in.
     pub(crate) fn of(signal: Signal) -> Self {
         match signal {
             Signal::Working | Signal::Running | Signal::Merging => SidebarFilter::Running,
@@ -563,9 +572,14 @@ impl SidebarFilter {
         }
     }
 
-    /// Whether a row in this state is listed under this filter.
-    pub(crate) fn admits(self, signal: Signal) -> bool {
-        self == SidebarFilter::All || SidebarFilter::of(signal) == self
+    /// Whether a row in this state, `unread` or not, is listed under this
+    /// filter.
+    pub(crate) fn admits(self, signal: Signal, unread: bool) -> bool {
+        match self {
+            SidebarFilter::All => true,
+            SidebarFilter::Unread => unread,
+            _ => SidebarFilter::of(signal) == self,
+        }
     }
 }
 
@@ -1105,11 +1119,8 @@ impl Shell {
         // does: half the mark's column and the row's gap past the axis.
         let label_x = axis + BADGE / 2.0 + ICON_GAP;
         let node_x = axis + ELBOW_RUN;
-        // Where the worktree's trailing column begins, and so where every
-        // figure ends: past the row's own end padding, that column and the
-        // gap before it. The fold alone until that column has been measured.
-        let trailing = self.meta_widths.get(worktree).copied().unwrap_or(WELL_XS);
-        let end = px(10.0) + trailing + ICON_GAP;
+        // Every figure ends on the row's own end padding, flush right.
+        let end = px(10.0);
 
         let mut rows: Vec<AnyElement> = subagents
             .iter()
@@ -2626,7 +2637,7 @@ impl Shell {
         // The top of the sidebar's card: which worktrees to show, then the
         // search. The filter's counts are across every project, so a filter
         // that holds nothing says so before it is pressed.
-        let mut counts = [0usize; 4];
+        let mut counts = [0usize; 5];
         for node in self
             .projects
             .iter()
@@ -2634,8 +2645,10 @@ impl Shell {
             .filter(|(_, listed)| **listed)
             .flat_map(|(project, _)| project.worktrees.iter())
         {
-            counts[0] += 1;
             counts[SidebarFilter::of(self.row_signal(node, now)) as usize] += 1;
+            if self.activity.unread(&node.id) {
+                counts[SidebarFilter::Unread as usize] += 1;
+            }
         }
         // The filter, the sort and the actions share one line — the filter a
         // dense group whose answers past All are a status dot and a count,
@@ -2675,11 +2688,11 @@ impl Shell {
         let filter = button_group("sidebar-filter")
             .small()
             .dense()
-            .children(SidebarFilter::ALL.map(|which| {
+            .children(SidebarFilter::SEGMENTS.map(|which| {
                 let count = counts[which as usize];
-                // Past All, a state is its dot, and its name is the tooltip.
+                // Past Unread, a state is its dot, and its name is the tooltip.
                 let signal = match which {
-                    SidebarFilter::All => None,
+                    SidebarFilter::All | SidebarFilter::Unread => None,
                     SidebarFilter::Running => Some((t.status.running, "filter-running")),
                     SidebarFilter::Waiting => Some((t.status.attention, "filter-waiting")),
                     SidebarFilter::Idle => Some((t.text.dim, "filter-idle")),
@@ -2689,7 +2702,12 @@ impl Shell {
                     .count(count.to_string())
                     .selected(chosen == which)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.sidebar_filter = which;
+                        this.sidebar_filter = if this.sidebar_filter == which {
+                            SidebarFilter::All
+                        } else {
+                            which
+                        };
+                        this.unread_kept.clear();
                         cx.notify();
                     }));
                 match signal {
@@ -2891,12 +2909,7 @@ impl Shell {
                         return div();
                     }
                     let below = after[pi];
-                    if filtering
-                        && !project
-                            .worktrees
-                            .iter()
-                            .any(|node| filter.admits(self.row_signal(node, now)))
-                    {
+                    if filtering && !project.worktrees.iter().any(|node| self.listed(node, now)) {
                         return div();
                     }
                     // The margin underneath is what separates one project from
@@ -3180,7 +3193,7 @@ impl Shell {
 
                     if project.expanded || filtering {
                         let lands = crate::starting::lands(&project.worktrees, |node| {
-                            filter.admits(self.row_signal(node, now))
+                            self.listed(node, now)
                         });
                         rows =
                             rows.children(
@@ -3188,7 +3201,7 @@ impl Shell {
                                     .worktrees
                                     .iter()
                                     .enumerate()
-                                    .filter(|(_, node)| filter.admits(self.row_signal(node, now)))
+                                    .filter(|(_, node)| self.listed(node, now))
                                     .flat_map(|(wi, node)| {
                                         let is_selected = selection
                                             == Some(Selection {
@@ -3321,40 +3334,6 @@ impl Shell {
                                         let size = self.size_tag(node, row_index, cx);
 
                                         let meta = self.worktree_meta(node, pi, wi, window, cx);
-                                        // Heading a tree, the column is measured for the
-                                        // subagent rows below, which end their figures
-                                        // just short of it — see `meta_widths`. Asks
-                                        // for another frame only when the width moved.
-                                        let meta = if grouped {
-                                            let shell = cx.entity();
-                                            let node_id = node.id.clone();
-                                            let probe = gpui::canvas(
-                                                move |bounds, _, cx| {
-                                                    shell.update(cx, |this, cx| {
-                                                        let width = bounds.size.width;
-                                                        if this.meta_widths.get(&node_id)
-                                                            != Some(&width)
-                                                        {
-                                                            this.meta_widths
-                                                                .insert(node_id.clone(), width);
-                                                            cx.notify();
-                                                        }
-                                                    });
-                                                },
-                                                |_, _: (), _, _| {},
-                                            )
-                                            .absolute()
-                                            .size_full();
-                                            div()
-                                                .relative()
-                                                .flex()
-                                                .flex_none()
-                                                .child(meta)
-                                                .child(probe)
-                                                .into_any_element()
-                                        } else {
-                                            meta
-                                        };
                                         // The primary checkout says so beside its name, the
                                         // way a pinned row does: which row is the repository
                                         // itself is worth knowing at a glance, not on hover.
@@ -3402,6 +3381,9 @@ impl Shell {
                                             project_rail,
                                             t,
                                         )
+                                        .when(self.read_under_unread(node), |el| {
+                                            el.opacity(READ_UNDER_UNREAD)
+                                        })
                                         .group(row_group.clone())
                                         .relative()
                                         // The rail stands in the row's own leading
@@ -3890,6 +3872,37 @@ impl Shell {
     /// A worktree's state as its row reports it: the lead agent's signal with
     /// its subagents rolled up, and a git operation mid-flight on top. The
     /// filter and its counts ask this, so they agree with the rows.
+    /// Whether the sidebar's filter lists `node`. Under Unread, one opened
+    /// from the list stays in it, faded, until the filter changes, as on the
+    /// phone: a row that vanished as it was clicked would lose your place.
+    pub(crate) fn listed(&self, node: &WorktreeNode, now: u64) -> bool {
+        let unread = self.activity.unread(&node.id) || self.unread_kept.contains(&node.id);
+        self.sidebar_filter
+            .admits(self.row_signal(node, now), unread)
+    }
+
+    /// Whether `node` is listed under Unread only because it was opened
+    /// there: drawn faded.
+    pub(crate) fn read_under_unread(&self, node: &WorktreeNode) -> bool {
+        self.sidebar_filter == SidebarFilter::Unread
+            && self.unread_kept.contains(&node.id)
+            && !self.activity.unread(&node.id)
+    }
+
+    /// Keeps the worktree in front on the Unread list before going to it
+    /// reads it. Asked each frame, before [`Self::see_front_tab`].
+    pub(crate) fn keep_opened_unread(&mut self) {
+        if self.sidebar_filter != SidebarFilter::Unread {
+            return;
+        }
+        if let Some(id) = self.selected_id()
+            && !self.unread_kept.contains(&id)
+            && self.activity.unread(&id)
+        {
+            self.unread_kept.insert(id);
+        }
+    }
+
     pub(crate) fn row_signal(&self, node: &WorktreeNode, now: u64) -> Signal {
         if node.in_progress.is_some() {
             return Signal::Merging;

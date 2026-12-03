@@ -28,8 +28,7 @@ pub(super) fn branch(
 
 /// `row` as a row of the tree: the elbow off the guide into it, the guide on
 /// to the next row unless it is the `last`, and the padding that puts its
-/// node at the elbow's end and its figures under the worktree's, which end
-/// `end` from the right. A row that is a control of its own brings the
+/// node at the elbow's end and its figures `end` from the right. A row that is a control of its own brings the
 /// shared recipe's surface — `ui::row::sized_row` at [`SUBAGENT_ROW_H`].
 pub(super) fn branch_of(
     row: Stateful<Div>,

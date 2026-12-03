@@ -2,13 +2,12 @@
 // what is attached inside the field, and the photos above a message of
 // yours. See lib/attach.ts for picking them.
 
-import { useEffect } from 'react';
 import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import Animated, { Easing, FadeInDown, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
-import Svg, { Circle } from 'react-native-svg';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { type Attachment, bytesLabel } from '../lib/attach';
 import { font, size, t, tint } from '../lib/theme';
+import { Spinner } from './ui/marks';
 import { PRESSED, surface } from './ui/surface';
 import type { MenuItem, MenuSection } from './FloatMenu';
 import { Camera, Clipboard, Close, FileGlyph, Info, Picture } from './icons';
@@ -175,32 +174,6 @@ export function ImagesChip({ count }: { count: number }) {
       <Picture size={13} color={t.dim} weight={2.2} />
       <Text style={styles.imagesText}>{count === 1 ? '1 image' : `${count} images`}</Text>
     </View>
-  );
-}
-
-/** A ring turning while a photo is on its way. */
-function Spinner() {
-  const turn = useSharedValue(0);
-  useEffect(() => {
-    turn.set(withRepeat(withTiming(360, { duration: 900, easing: Easing.linear }), -1));
-  }, [turn]);
-  const turning = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.get()}deg` }] }));
-  return (
-    <Animated.View style={turning}>
-      <Svg width={30} height={30} viewBox="0 0 30 30">
-        <Circle cx={15} cy={15} r={12} fill="none" stroke={tint(t.text, 0.25)} strokeWidth={2.5} />
-        <Circle
-          cx={15}
-          cy={15}
-          r={12}
-          fill="none"
-          stroke={t.text}
-          strokeWidth={2.5}
-          strokeLinecap="round"
-          strokeDasharray="24 75.4"
-        />
-      </Svg>
-    </Animated.View>
   );
 }
 

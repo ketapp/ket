@@ -9,12 +9,14 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { type SessionLimit, SwitchDepth, type SwitchPreview } from '@ket/remote';
+import { type SessionLimit, SessionLimit_Scope, SwitchDepth, type SwitchPreview } from '@ket/remote';
 
+import { spentModel } from '../lib/claude-limits';
 import { clockOf, closedSheets as closed, isOver, stopSentence, waited } from '../lib/limits';
 import { reasonOf } from '../lib/text';
 import { useNow } from '../lib/usage';
 import { agentLabel, blend, font, size, t } from '../lib/theme';
+import { ChatLimit } from './ChatBar';
 import { AgentMark } from './icons';
 import { Sheet, SheetItem, SheetList, SheetNote, warm } from './Sheet';
 import { Button, Meter, ON_WARN, Segmented } from './ui';
@@ -30,25 +32,28 @@ export function useLimitSheet(key: string): {
   reopen: () => void;
   handTo: (agent: string | undefined) => void;
 } {
-  const [, redraw] = useState(0);
+  // The stop closed here, in state as well as in `closed`: the compiler
+  // keeps what is read from that set for as long as `key` is the same, so a
+  // change to it alone never reached the sheet, which could not be closed.
+  const [shut, setShut] = useState<string | null>(null);
   const [to, setTo] = useState<string | undefined>(undefined);
   return {
-    open: key !== '' && !closed.has(key),
+    open: key !== '' && shut !== key && !closed.has(key),
     to,
     close: () => {
       setTo(undefined);
-      if (key === '' || closed.has(key)) return;
+      if (key === '') return;
       closed.add(key);
-      redraw((n) => n + 1);
+      setShut(key);
     },
     reopen: () => {
-      if (!closed.delete(key)) return;
-      redraw((n) => n + 1);
+      closed.delete(key);
+      setShut(null);
     },
     handTo: (agent) => {
       closed.delete(key);
       setTo(agent);
-      redraw((n) => n + 1);
+      setShut(null);
     },
   };
 }
@@ -68,6 +73,13 @@ export function useStopped(limit: SessionLimit | undefined): SessionLimit | unde
     return () => clearTimeout(timer);
   }, [resets]);
   return limit && !isOver(limit, now) ? limit : undefined;
+}
+
+/** What a stop is called, on its sheet and its bar: one model's limit by
+ * the model's name, where its agent said which. */
+function stopTitle(limit: SessionLimit): string {
+  if (limit.scope !== SessionLimit_Scope.MODEL) return '';
+  return `${spentModel(limit.said) ?? 'Model'} limit reached`;
 }
 
 /** The agent's mark on a dark tile, for a button in the quota's colour,
@@ -104,9 +116,13 @@ export function LimitSheet({
   hand,
   to,
   onTo,
+  onModel,
+  onGone,
 }: {
   open: boolean;
   onClose: () => void;
+  /** The sheet is down: the moment another can rise in its place. */
+  onGone?: () => void;
   /** The agent that stopped. */
   agent: string;
   limit: SessionLimit;
@@ -117,6 +133,9 @@ export function LimitSheet({
   /** The agent being handed to, once "Use" has unfolded the sheet. */
   to?: string;
   onTo: (agent: string) => void;
+  /** Opens the session's model sheet, for a stop at one model's limit:
+   * another model carries on in the same chat. */
+  onModel?: () => void;
 }) {
   const now = useNow();
   const who = agent ? agentLabel(agent) : 'The agent';
@@ -129,6 +148,7 @@ export function LimitSheet({
       <Sheet
         open={open}
         onClose={close}
+        onGone={onGone}
         title="Continue with…"
         detail={resets > now ? `${who} is out of usage until ${clockOf(resets)}` : `${who} is out of usage`}
         tone="warn"
@@ -138,7 +158,7 @@ export function LimitSheet({
     );
   }
   return (
-    <Sheet open={open} onClose={close} title="Out of usage" tone="warn">
+    <Sheet open={open} onClose={close} onGone={onGone} title={stopTitle(limit) || 'Out of usage'} tone="warn">
       <View style={styles.say}>
         <Text style={styles.sentence}>{stopSentence(who, limit, now)}</Text>
         {resets > now ? (
@@ -149,8 +169,20 @@ export function LimitSheet({
         ) : null}
       </View>
       <View style={styles.buttons}>
-        <Button kind="secondary" title="Wait for it" onPress={close} style={[styles.half, warm.edge]} />
-        {use && hand ? (
+        {onModel && use && hand ? (
+          <Button
+            kind="secondary"
+            title={`Use ${agentLabel(use)}`}
+            icon={<AgentMark agent={use} size={16} />}
+            onPress={() => onTo(use)}
+            style={[styles.half, warm.edge]}
+          />
+        ) : (
+          <Button kind="secondary" title="Wait for it" onPress={close} style={[styles.half, warm.edge]} />
+        )}
+        {onModel ? (
+          <Button kind="warn" title="Switch model" onPress={onModel} style={styles.half} />
+        ) : use && hand ? (
           <Button
             kind="warn"
             title={`Use ${agentLabel(use)}`}
@@ -268,6 +300,20 @@ function Handing({ hand, to, onTo }: { hand: HandOver; to: string; onTo: (agent:
       />
     </>
   );
+}
+
+/** The stop as the note over the chat, while the composer stays under it:
+ * which limit, and the way on or the wait. A tap brings the sheet back. */
+export function LimitNote({ limit, onOpen }: { limit: SessionLimit; onOpen: () => void }) {
+  const now = useNow();
+  const resets = Number(limit.resetsAtMs);
+  const title = stopTitle(limit);
+  const text = title
+    ? `${title}. Switch model to carry on.`
+    : resets > now
+      ? `Usage limit reached. Resets in ${shortWait(resets - now)}.`
+      : 'Usage limit reached.';
+  return <ChatLimit text={text} onPress={onOpen} />;
 }
 
 /** In the composer's place while the sheet is closed: what stopped, a tap

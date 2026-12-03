@@ -12,6 +12,7 @@ fn turn(kind: TurnKind, text: &str) -> Turn {
             _ => String::new(),
         },
         images: 0,
+        at_ms: 0,
     }
 }
 

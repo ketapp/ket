@@ -29,6 +29,7 @@ const CLAUDE: Command[] = [
   { name: '/model', about: 'Choose the model', picker: true },
   { name: '/resume', about: 'Pick up an earlier session', picker: true },
   { name: '/rewind', about: 'Go back to an earlier point', picker: true },
+  { name: '/effort', about: 'Choose how hard it thinks', picker: true },
   { name: '/permissions', about: 'What it may do without asking', picker: true },
 ];
 

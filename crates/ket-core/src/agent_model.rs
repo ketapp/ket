@@ -20,6 +20,10 @@ use std::time::{Duration, Instant};
 
 use crate::terminal::LocalTerminal;
 
+mod claude;
+
+use claude::{EFFORTS as CLAUDE_EFFORTS, MODELS as CLAUDE_MODELS, record as claude_record};
+
 /// One thing that can be picked: the id the agent's command takes, and what
 /// a person reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,19 +49,6 @@ pub struct Settings {
     /// Whether a change also becomes the agent's default for new sessions.
     pub saves_default: bool,
 }
-
-/// Claude's model aliases, as `/model` and `--model` take them, newest
-/// family first.
-const CLAUDE_MODELS: [(&str, &str); 4] = [
-    ("fable", "Fable"),
-    ("opus", "Opus"),
-    ("sonnet", "Sonnet"),
-    ("haiku", "Haiku"),
-];
-
-/// Claude's effort levels, as `/effort` and `--effort` take them, as of
-/// Claude Code 2.1.288.
-const CLAUDE_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 /// Codex's models and effort levels for when its model cache can't be read.
 const CODEX_MODELS: [&str; 4] = ["gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"];
@@ -195,15 +186,6 @@ fn codex_efforts(listed: &[CodexModel], model: &str) -> Vec<String> {
     all
 }
 
-/// The alias of Claude model id `id` — `claude-opus-5-5` is `opus` — or the
-/// id itself for one with none.
-fn claude_alias(id: &str) -> String {
-    CLAUDE_MODELS
-        .iter()
-        .find(|(alias, _)| id.contains(alias))
-        .map_or_else(|| id.to_owned(), |(alias, _)| (*alias).to_owned())
-}
-
 /// What `agent` runs with in `session`, and what it can be switched to.
 /// `None` for an agent ket can't switch, or a shell.
 pub fn settings(agent: &str, session: Option<&str>) -> Option<Settings> {
@@ -327,31 +309,19 @@ fn read_tail(harness: &str, path: &Path, length: u64) -> Option<Read_> {
                 effort,
                 at: offset,
             });
+        } else if harness == "claude"
+            && let Some(model) = claude::switched(line)
+        {
+            // `/model`, typed at the Mac: the effort stays as it was.
+            let effort = found.map(|read: Read_| read.effort).unwrap_or_default();
+            found = Some(Read_ {
+                model,
+                effort,
+                at: offset,
+            });
         }
     }
     found
-}
-
-/// The model and effort on one of Claude's replies.
-fn claude_record(line: &[u8]) -> Option<(String, String)> {
-    let marker = b"\"assistant\"";
-    if !line.windows(marker.len()).any(|w| w == marker) {
-        return None;
-    }
-    let record: serde_json::Value = serde_json::from_slice(line).ok()?;
-    if record.get("type")?.as_str()? != "assistant" {
-        return None;
-    }
-    let model = record.get("message")?.get("model")?.as_str()?;
-    // Claude's own placeholder for a reply no model wrote.
-    if model.starts_with('<') {
-        return None;
-    }
-    let effort = record
-        .get("effort")
-        .and_then(|e| e.as_str())
-        .unwrap_or_default();
-    Some((claude_alias(model), effort.to_owned()))
 }
 
 /// The model and effort in one of Codex's turn contexts.
@@ -438,7 +408,7 @@ pub fn set(
             if model != now.model && !model.is_empty() {
                 command(
                     terminal,
-                    &format!("/model {model}"),
+                    &claude::model_command(model),
                     &["Set model to", "Kept model as"],
                     model,
                     "Claude",
@@ -495,6 +465,16 @@ pub fn set(
             );
     }
     Ok(())
+}
+
+/// What is typed into `agent`'s terminal to put its session on `model`, for
+/// a window that types it itself; `None` for an agent ket can't switch.
+pub fn switch_command(agent: &str, model: &str) -> Option<String> {
+    match crate::agents::harness(agent).to_ascii_lowercase().as_str() {
+        "claude" => Some(claude::model_command(model)),
+        "codex" => Some(format!("/model {model}")),
+        _ => None,
+    }
 }
 
 /// Lower case, letters and digits only: `GPT-6 Luna` is `gpt6luna`.
@@ -649,11 +629,11 @@ mod tests {
 
     #[test]
     fn claudes_model_ids_are_read_as_the_aliases_model_takes() {
-        assert_eq!(claude_alias("claude-opus-5-5"), "opus");
-        assert_eq!(claude_alias("claude-fable-5-1"), "fable");
-        assert_eq!(claude_alias("claude-sonnet-5-5"), "sonnet");
-        assert_eq!(claude_alias("claude-haiku-4-5-20251001"), "haiku");
-        assert_eq!(claude_alias("some-other-model"), "some-other-model");
+        assert_eq!(claude::alias("claude-opus-5-5"), "opus");
+        assert_eq!(claude::alias("claude-fable-5-1"), "fable");
+        assert_eq!(claude::alias("claude-sonnet-5-5"), "sonnet");
+        assert_eq!(claude::alias("claude-haiku-4-5-20251001"), "haiku");
+        assert_eq!(claude::alias("some-other-model"), "some-other-model");
     }
 
     #[test]

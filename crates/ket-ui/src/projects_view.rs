@@ -11,8 +11,8 @@ use crate::Shell;
 use crate::fonts::Prose;
 use crate::paint::{mix, paint};
 use crate::projects::rail_colour;
-use crate::tree::Selection;
 use crate::tree::state::{self, lead_word, row_state};
+use crate::tree::{READ_UNDER_UNREAD, Selection};
 use crate::ui::chip::BADGE;
 use crate::ui::row::block_row_with_rail;
 use crate::ui::{CAPTION, ICON_GAP, LABEL};
@@ -55,6 +55,9 @@ impl Shell {
                 node.worktrees
                     .iter()
                     .enumerate()
+                    // The sidebar's filter holds here too: sorted or grouped,
+                    // it is the same question about the same worktrees.
+                    .filter(move |(_, worktree_node)| self.listed(worktree_node, now))
                     .map(move |(worktree, worktree_node)| Entry {
                         project,
                         worktree,
@@ -66,9 +69,6 @@ impl Shell {
                         updated_at_ms: self.activity.last_updated_ms(&worktree_node.id),
                     })
             })
-            // The sidebar's filter holds here too: sorted or grouped, it is
-            // the same question about the same worktrees.
-            .filter(|entry| self.sidebar_filter.admits(entry.signal))
             .collect();
         entries.sort_by_key(|entry| {
             status_sort_key(
@@ -112,6 +112,9 @@ impl Shell {
                 let hover_ground =
                     (!selected).then(|| (group.clone(), mix(paint(t.panel), paint(t.hover), 0.55)));
                 block_row_with_rail(("activity-worktree", row_id), selected, rail, t)
+                    .when(self.read_under_unread(node), |el| {
+                        el.opacity(READ_UNDER_UNREAD)
+                    })
                     .py(ROW_PAD_Y)
                     .group(group)
                     .flex_row()

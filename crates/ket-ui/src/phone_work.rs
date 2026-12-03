@@ -525,14 +525,39 @@ impl Shell {
         }
     }
 
-    /// Types `command` and Enter into the shell `terminal` once it has drawn
-    /// something — its prompt — so the line isn't typed ahead of a shell
-    /// still reading its startup files. Typed anyway after [`SHELL_READY`].
+    /// [`Self::type_when_shell_ready`], told to the phone that asked.
     fn type_command_when_ready(
         &mut self,
         id: ket_core::id::WorktreeId,
         terminal: crate::terminal::TerminalId,
         command: String,
+        cx: &mut Context<Self>,
+    ) {
+        self.type_when_shell_ready(
+            terminal,
+            command,
+            move |shell, typed, cx| {
+                if typed {
+                    delivered(&id);
+                } else {
+                    undelivered(&id, "its terminal closed before the command was typed");
+                }
+                shell.start_done(&id);
+                cx.notify();
+            },
+            cx,
+        );
+    }
+
+    /// Types `command` and Enter into the shell `terminal` once it has drawn
+    /// something — its prompt — so the line isn't typed ahead of a shell
+    /// still reading its startup files. Typed anyway after [`SHELL_READY`].
+    /// `done` hears whether the terminal took it: not when it had closed.
+    pub(crate) fn type_when_shell_ready(
+        &mut self,
+        terminal: crate::terminal::TerminalId,
+        command: String,
+        done: impl FnOnce(&mut Shell, bool, &mut Context<Shell>) + 'static,
         cx: &mut Context<Self>,
     ) {
         cx.spawn(async move |shell: WeakEntity<Shell>, cx| {
@@ -557,13 +582,9 @@ impl Shell {
                 waited += LANDING_POLL;
             }
             let _ = shell.update(cx, |shell, cx| {
-                if shell.type_into_terminal(terminal, format!("{command}\r").into_bytes(), cx) {
-                    delivered(&id);
-                } else {
-                    undelivered(&id, "its terminal closed before the command was typed");
-                }
-                shell.start_done(&id);
-                cx.notify();
+                let typed =
+                    shell.type_into_terminal(terminal, format!("{command}\r").into_bytes(), cx);
+                done(shell, typed, cx);
             });
         })
         .detach();

@@ -22,11 +22,12 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod claude;
 mod ledger;
 mod words;
 
 pub use ledger::{Ledger, Limit, Mark, resets_at};
-pub use words::{hand_choices, stop_sentence, wait_words, waited};
+pub use words::{hand_choices, model_choices, stop_sentence, stop_title, wait_words, waited};
 
 /// How a turn ended badly, as its agent reported it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,40 +107,10 @@ pub fn classify(agent: &str, failure: &Failure) -> Option<Hit> {
     let said = failure.message.to_lowercase().replace('’', "'");
     let code = failure.code.as_deref();
     match crate::agents::harness(agent) {
-        "claude" => claude(code, &said),
+        "claude" => claude::classify(code, &said),
         "codex" => codex(code, &said),
         _ => general(&said),
     }
-}
-
-/// Claude Code names its errors, so the name decides where there is one, and
-/// the words only say which limit. As Claude Code 2.1 writes them:
-///
-/// ```text
-/// You've hit your session limit · resets 10:40pm (America/New_York)
-/// You've hit your weekly limit · resets Oct 19 at 1am (America/New_York)
-/// You've reached your Opus limit. Run /usage-credits to continue or switch models with /model.
-/// ```
-fn claude(code: Option<&str>, said: &str) -> Option<Hit> {
-    let limit = match code {
-        Some(code) => code == "rate_limit",
-        None => {
-            let yours = said.contains("you've hit your") || said.contains("you've reached your");
-            (yours && said.contains("limit")) || said.contains("usage limit")
-        }
-    };
-    if !limit {
-        return None;
-    }
-    let scope = if said.contains("/model") || said.contains("switch models") {
-        Scope::Model
-    } else {
-        Scope::Plan
-    };
-    Some(Hit {
-        scope,
-        window: window(said),
-    })
 }
 
 /// Codex names the plan running out `usage_limit_exceeded` in its rollout,

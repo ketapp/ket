@@ -23,6 +23,7 @@ import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import {
   createContext,
   forwardRef,
+  type ReactNode,
   useCallback,
   useContext,
   useEffect,
@@ -51,19 +52,21 @@ import { attachSections, type Source, Tray } from '../../../components/Attachmen
 import { AgentViewList, terminalAt } from '../../../components/AgentView';
 import { CantFind, Compacting, Outgoing, type OutgoingStatus, Status, Working } from '../../../components/ChatRows';
 import { ChatStart } from '../../../components/ChatStart';
+import { EdgeOver } from '../../../components/EdgeOver';
 import { ChatBar, ChatJobs, ChatNote, type Tone } from '../../../components/ChatBar';
 import { JobsSheet } from '../../../components/JobsSheet';
 import { Asking, cardStyles } from '../../../components/ChatCards';
-import { Tools, TurnView } from '../../../components/ChatTurns';
+import { type Arrival, Tools, TurnView } from '../../../components/ChatTurns';
 import { commandRow } from '../../../components/Commands';
 import { COMPOSER_GAP, Fold, PlusButton, SendButton, composerRest, plusMenu, slashMenu } from '../../../components/Composer';
 import { FloatMenu } from '../../../components/FloatMenu';
 import { KeyboardLift } from '../../../components/KeyboardLift';
 import { KeyCommands } from '../../../components/KeyCommands';
-import { type HandOver, LimitBar, LimitSheet, useLimitSheet, useStopped } from '../../../components/LimitSheet';
+import { type HandOver, LimitBar, LimitNote, LimitSheet, useLimitSheet, useStopped } from '../../../components/LimitSheet';
 import { MicButton } from '../../../components/Mic';
 import { RiskBadge } from '../../../components/Risk';
 import { SessionPickers, useSessionPicks } from '../../../components/SessionPicks';
+import { toneOf, type Tone as Shown } from '../../../components/StatusMark';
 import { Dim, Tucked, type Tuckable, useTuck } from '../../../components/Tuck';
 import {
   Bookmark,
@@ -91,7 +94,8 @@ import {
 import { type Command, commandsFor, matching } from '../../../lib/commands';
 import { DesktopBusy, type HostConnection, type PromptAnswer, STARTING_FOR_MS } from '../../../lib/connection';
 import { useHost, useHostState } from '../../../lib/hosts';
-import { carries, fits, grouped, join, type Pending, type Said, saidIn } from '../../../lib/chat';
+import { carries, fits, grouped, join, type Pending, resumed, type Said, saidIn } from '../../../lib/chat';
+import { movedOff } from '../../../lib/claude-limits';
 import { handChoices, limitKey, pickAgent } from '../../../lib/limits';
 import { type Seed, reconcileTask, taskForTerminal } from '../../../lib/starting';
 import { useDictation } from '../../../lib/dictation';
@@ -156,6 +160,15 @@ type WaitingCard = Tuckable &
 const carriedFiles = new Map<string, Attachment[]>();
 const SENT = new Uint8Array(0);
 const carriedKey = (where: string, said: Said) => `${where}\n${said.images}\n${said.words}`;
+/** Messages of yours that have just reached the conversation, by the same
+ * key, and what each showed in the chat's foot until then: its bubble and
+ * mark change from that (see ChatTurns). Kept for a few seconds. */
+const arrivals = new Map<string, Arrival>();
+const arrive = (key: string, from: Shown) => {
+  const now = Date.now();
+  for (const [old, arrival] of arrivals) if (now - arrival.at > 5_000) arrivals.delete(old);
+  arrivals.set(key, { from, at: now });
+};
 
 /** Photos, one just taken, files, or what was copied: at most `room`. */
 function pickFiles(source: Source, room: number): Promise<Attachment[]> {
@@ -246,12 +259,24 @@ const ChatScroll = forwardRef<KeyboardChatScrollViewRef, ScrollViewProps>(functi
  * that starts it; and last, `FOOT`, what is on its way — messages sent from
  * here and the agent working. The foot is always there, so starting at the
  * last row starts at the end of everything. */
-type Row = { key: string; at: number; tools?: Turn[] };
+type Row = { key: string; at: number; tools?: Turn[]; resumed?: number };
 
 /** The foot row's `at`. */
 const FOOT = -1;
 
 const FOOT_ROW: Row = { key: 'foot', at: FOOT };
+
+/** A row that picks the conversation up after a long quiet, with when it
+ * did over it, drawn as the chat's start is (see `resumed` in lib/chat). */
+function Resumed({ at, now, children }: { at?: number; now: number; children: ReactNode }) {
+  if (!at) return children;
+  return (
+    <View style={styles.resumed}>
+      <ChatStart at={at} now={now} />
+      {children}
+    </View>
+  );
+}
 
 /** The space between rows, but not over the foot, which spaces itself only
  * while it holds something. */
@@ -361,6 +386,9 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
   const [handedAt, setHandedAt] = useState(0);
   const [seen, setSeen] = useState({ yours: -1, sending: false });
   const sentCount = useRef(seed ? 1 : 0);
+  // What the foot showed at the last draw for each message on its way, by
+  // its key, and the queue's words for one typed on the Mac: see `arrivals`.
+  const footMarks = useRef<{ pending: Map<number, Shown>; queued: string[] }>({ pending: new Map(), queued: [] });
   const [unreadable, setUnreadable] = useState('');
   // Asks the desktop for the conversation now, not at the next tick.
   const lookNow = useRef(() => {});
@@ -517,7 +545,13 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
   // A session its plan stopped (1.38): the composer gives way to a line
   // saying so, and a sheet over the chat — once a stop — says when it
   // resets and offers the agent ket would hand the task to.
-  const stopped = useStopped(!background && (hostState?.hostMinor ?? 0) >= 38 ? located?.terminal?.limit : undefined);
+  const marked = useStopped(!background && (hostState?.hostMinor ?? 0) >= 38 ? located?.terminal?.limit : undefined);
+  // One model's limit is over the moment the session is on another model,
+  // whether or not the desktop has taken its mark off yet.
+  const stopped =
+    marked?.scope === SessionLimit_Scope.MODEL && movedOff(marked.said, located?.terminal?.settings?.model ?? '')
+      ? undefined
+      : marked;
   const limitSheet = useLimitSheet(stopped ? limitKey(hostId, terminalId, stopped) : '');
   const stoppedAgent = located?.terminal?.agent ?? '';
   // What its agent left running on the Mac (1.40): a capsule under the bar
@@ -607,6 +641,10 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
         const arrived = (restart ? reply.turns.slice(-6) : reply.turns)
           .filter((turn) => turn.kind === Turn_Kind.USER)
           .map(saidIn);
+        // One typed on the Mac, shown here only in the agent's queue.
+        for (const said of arrived) {
+          if (footMarks.current.queued.some((words) => carries(said.words, words))) arrive(carriedKey(keptKey, said), 'queued');
+        }
         if (reply.turns.length > 0 || taskSettled) {
           setPending((before) => {
             const left = [...arrived];
@@ -620,6 +658,7 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
               if (p.files.length > 0) {
                 carriedFiles.set(carriedKey(keptKey, left[at]), p.files.map((file) => ({ ...file, bytes: SENT })));
               }
+              arrive(carriedKey(keptKey, left[at]), footMarks.current.pending.get(p.key) ?? 'sending');
               left.splice(at, 1);
               return false;
             });
@@ -1166,6 +1205,18 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
     controlled,
     setNote,
   });
+  // One model's limit is lifted by another model: the stop's own sheet
+  // gives way to the session's, where the models are — once it is down,
+  // since iOS will not raise one modal while another is on its way out.
+  const toModels = useRef(false);
+  const switchModel =
+    stopped?.scope === SessionLimit_Scope.MODEL && picks.settings
+      ? () => {
+          if (!limitSheet.open) return picks.openSheet();
+          toModels.current = true;
+          limitSheet.close();
+        }
+      : undefined;
 
   // Something to send: words, or photos and files on their own.
   const ready = !waiting && (message.trim() !== '' || files.length > 0);
@@ -1209,16 +1260,17 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
   const inQueue = queued.map((text) => {
     const { words, files } = splitFiles(text);
     const at = left.findIndex((p) => (p.text ? carries(words, p.text) : !words && files.length > 0 && p.files.length > 0));
-    return { words, named: files, files: at < 0 ? [] : left.splice(at, 1)[0].files };
+    const sent = at < 0 ? undefined : left.splice(at, 1)[0];
+    return { words, named: files, files: sent?.files ?? [], key: sent?.key };
   });
   // Sent from here and in neither the conversation nor the agent's queue yet.
   const unsent = left;
   // The rows, made again only when the turns change: the list redraws the
   // ones it has on screen, and only the ones that differ (see TurnView).
-  const rows = useMemo<Row[]>(
-    () => [...grouped(turns).map(({ at, tools }) => ({ key: `t${at.toString()}`, at, tools })), FOOT_ROW],
-    [turns],
-  );
+  const rows = useMemo<Row[]>(() => {
+    const marks = resumed(turns);
+    return [...grouped(turns).map(({ at, tools }) => ({ key: `t${at.toString()}`, at, tools, resumed: marks[at] || undefined })), FOOT_ROW];
+  }, [turns]);
   const scrollContext = useMemo(() => ({ lift, room }), [lift, room]);
   // Down to the very end, past the keyboard's lift and a card's room. The
   // list first brings its last row in — rows not drawn yet have only a
@@ -1240,10 +1292,22 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
     if (p.key === 0 && STILL_OPENING.includes(unreadable)) return 'unseen';
     return working || compacting ? 'sending' : 'unseen';
   };
+  // What each message still on its way shows, for the reply that brings it
+  // into the conversation: see `arrivals`.
+  useEffect(() => {
+    footMarks.current = {
+      pending: new Map([
+        ...unsent.map((p) => [p.key, toneOf(statusOf(p))] as const),
+        ...inQueue.flatMap(({ key }) => (key === undefined ? [] : [[key, 'queued'] as const])),
+      ]),
+      queued: inQueue.filter(({ key }) => key === undefined).map(({ words }) => words),
+    };
+  });
   const outgoing = (p: Pending) => (
     <Outgoing
       key={p.key}
       text={p.text}
+      agent={agent}
       files={p.files}
       status={statusOf(p)}
       onCopy={copy}
@@ -1277,6 +1341,8 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
   return (
     <Screen>
       <View style={styles.fill}>
+        {/* Over the chat, which runs on under it: see EdgeOver. */}
+        <EdgeOver>
         <ChatBar
           title={background ? (backgroundSession?.name ?? sessionNames.get(keptKey) ?? 'Session') : (worktree?.name ?? 'Session')}
           picks={picks}
@@ -1293,7 +1359,13 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
           onDismiss={() => setNote('')}
           onCopy={copy}
           jobs={runningJobs > 0 ? <ChatJobs count={runningJobs} onPress={() => setJobsOpen(true)} /> : undefined}
+          limit={
+            stopped && composing && !limitSheet.open ? (
+              <LimitNote limit={stopped} onOpen={limitSheet.reopen} />
+            ) : undefined
+          }
         />
+        </EdgeOver>
         <ChatScrollContext.Provider value={scrollContext}>
           <FlashList
             ref={list}
@@ -1309,6 +1381,7 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
             renderScrollComponent={ChatScroll}
             ItemSeparatorComponent={Gap}
             style={styles.fill}
+            scrollIndicatorInsets={{ top: size.bar }}
             contentContainerStyle={[styles.page, missing && styles.pageFill]}
             // What the conversation is when it has no turns to show: why, or
             // that it is on its way. The Mac's lost one fills the page, to
@@ -1360,12 +1433,23 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
                     before its transcript has the message that set it off. */}
                 {unsent.filter((p) => !p.behind).map(outgoing)}
                 {(working || sending || handingOver) && !compacting ? <Working key={keptKey} agent={agent} what={working && worktree && !background ? detail(worktree) : ''} details /> : null}
-                {inQueue.map(({ words, named, files }, index) => (
-                  <Outgoing key={`q${index}`} text={words} files={files} named={files.length > 0 ? [] : named} status="queued" onCopy={copy} />
+                {inQueue.map(({ words, named, files, key }, index) => (
+                  <Outgoing
+                    key={`q${index}`}
+                    text={words}
+                    agent={agent}
+                    files={files}
+                    named={files.length > 0 ? [] : named}
+                    status="queued"
+                    from={key === undefined ? undefined : 'sending'}
+                    onCopy={copy}
+                  />
                 ))}
                 {unsent.filter((p) => p.behind).map(outgoing)}
                 </View>
-              ) : item.tools ? (
+              ) : (
+                <Resumed at={item.resumed} now={now}>
+                {item.tools ? (
                 <Tools turns={item.tools} onCopy={copy} />
               ) : (
                 <TurnView
@@ -1373,8 +1457,12 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
                   agent={agent}
                   carried={turns[item.at].kind === Turn_Kind.USER ? carriedFiles.get(carriedKey(keptKey, saidIn(turns[item.at]))) : undefined}
                   onCopy={copy}
+                  last={item.at === lastYours}
                   delivered={item.at === lastYours && unsent.length === 0 && queued.length === 0}
+                  arrived={turns[item.at].kind === Turn_Kind.USER ? arrivals.get(carriedKey(keptKey, saidIn(turns[item.at]))) : undefined}
                 />
+              )}
+                </Resumed>
               )
             }
             // A tap in the conversation puts the keyboard away, and the draft
@@ -1509,8 +1597,10 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
             ))}
           </ScrollView>
         </Fold>
-        {stopped ? (
-          <View style={{ paddingBottom: composing ? 0 : rest }}>
+        {/* In the composer's place; with the composer still there, the
+            stop is the note over the chat instead. */}
+        {stopped && !composing ? (
+          <View style={{ paddingBottom: rest }}>
             <LimitBar
               limit={stopped}
               onOpen={limitSheet.reopen}
@@ -1612,6 +1702,12 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
             hand={hand}
             to={limitSheet.to}
             onTo={limitSheet.handTo}
+            onModel={switchModel}
+            onGone={() => {
+              if (!toModels.current) return;
+              toModels.current = false;
+              picks.openSheet();
+            }}
           />
         ) : null}
       </View>
@@ -1646,10 +1742,12 @@ function FadingEdge({ shown }: { shown: boolean }) {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  page: { paddingHorizontal: size.gutter + 4, paddingTop: 4, paddingBottom: 18 },
+  // Clear of the bar, which lies over the chat.
+  page: { paddingHorizontal: size.gutter + 4, paddingTop: size.bar + 4, paddingBottom: 18 },
   // Between the conversation's rows, and between what its foot holds.
   gap: { height: 12 },
   trail: { gap: 12 },
+  resumed: { gap: 12 },
   trailSpaced: { paddingTop: 12 },
   empty: { gap: 12, paddingVertical: 24, alignItems: 'flex-start' },
   // With nothing to show, the chat's own height, for a mark in its middle.

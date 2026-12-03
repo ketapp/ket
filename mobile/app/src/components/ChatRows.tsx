@@ -5,7 +5,7 @@
 // is still making its worktree — see app/starting.
 
 import { useIsFocused } from 'expo-router';
-import { useEffect, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 import { Pressable, type StyleProp, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, TouchableOpacity, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -24,10 +24,12 @@ import Animated, {
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 
 import { fileName, type Attachment } from '../lib/attach';
-import { agentLabel, blend, font, size, t, tint } from '../lib/theme';
+import { agentLabel, blend, font, size, t } from '../lib/theme';
 import { PRESSED, surface } from './ui/surface';
 import { FileChip, SentFiles } from './Attachments';
-import { AgentMark, Bubble, Retry, TerminalWindow } from './icons';
+import { AgentMark, Bubble, Changes, Collapse, Erase, Gauge, Info, Retry, Shield, Sliders, Sparkle, TerminalGlyph, TerminalWindow } from './icons';
+import { commandsFor } from '../lib/commands';
+import { StatusMark, type Tone, toneOf } from './StatusMark';
 import { Slide } from './Swap';
 import { Prose } from './ui';
 
@@ -50,21 +52,58 @@ const DETAILS_IN = FadeInDown.duration(200)
 export type OutgoingStatus = 'sending' | 'queued' | 'unseen' | 'held';
 
 /** A message of yours on its way. */
+const GLYPHS: Record<string, typeof Erase> = {
+  '/compact': Collapse,
+  '/clear': Erase,
+  '/context': Gauge,
+  '/model': Sliders,
+  '/effort': Sparkle,
+  '/approvals': Shield,
+  '/permissions': Shield,
+  '/diff': Changes,
+  '/status': Info,
+};
+
+/** A message that starts with one of `agent`'s own commands: the command as
+ * a code chip with its glyph, then any words after it. `null` for anything
+ * else, which stays plain words. */
+export function commandWords(text: string, agent: string): ReactNode {
+  const match = /^(\/[\w-]+)\s*([\s\S]*)$/.exec(text.trim());
+  if (!match || !commandsFor(agent).some((command) => command.name === match[1])) return null;
+  const Glyph = GLYPHS[match[1]] ?? TerminalGlyph;
+  return (
+    <View style={styles.commandWords}>
+      <View style={styles.command}>
+        <Glyph size={12} color={t.text} />
+        <Text style={styles.commandName}>{match[1]}</Text>
+      </View>
+      {match[2] ? <Text style={styles.youText}>{match[2]}</Text> : null}
+    </View>
+  );
+}
+
 export function Outgoing({
   text,
+  agent = '',
   files = [],
   named = [],
   status,
+  from,
   onCopy,
   onDismiss,
 }: {
   text: string;
+  /** Whose commands a leading `/word` is read against. */
+  agent?: string;
   /** Photos and files sent with it, drawn above its words. */
   files?: Attachment[];
   /** The paths of files the desktop listed under it, for one this phone
    * holds no files for. */
   named?: string[];
   status: OutgoingStatus;
+  /** What it showed before this row was drawn: a message the agent's queue
+   * took while it was still sending. */
+  from?: Tone;
   onCopy: (text: string) => void;
   onDismiss?: () => void;
 }) {
@@ -77,7 +116,13 @@ export function Outgoing({
           ? 'Waiting on your Mac'
           : 'Sending';
   const faded = status === 'sending' || status === 'held';
-  const words = <Text style={[styles.youText, faded && styles.youSendingText]}>{text}</Text>;
+  const words = (
+    <Ink faded={faded} from={from}>
+      {commandWords(text, agent) ?? <Text style={styles.youText}>{text}</Text>}
+    </Ink>
+  );
+  const fill = <Fill tone={toneOf(status)} from={from} />;
+  const mark = <StatusMark status={status} from={from} />;
   const names = files.length > 0 ? files.map((file) => file.name) : named.map(fileName);
   const what = text || (names.length === 1 ? names[0] : `${names.length} files`);
   return (
@@ -88,7 +133,7 @@ export function Outgoing({
       accessibilityLabel={`${what}. ${said}.`}
       accessibilityHint={status === 'unseen' ? 'Tap to clear, hold to copy' : 'Hold to copy'}
       style={({ pressed }) => [
-        names.length > 0 ? styles.yours : [styles.you, faded && styles.youSending],
+        names.length > 0 ? styles.yours : styles.you,
         pressed && styles.held,
       ]}
     >
@@ -96,17 +141,19 @@ export function Outgoing({
         <>
           {files.length > 0 ? <SentFiles files={files} sending={faded} /> : named.map((path) => <FileChip key={path} name={fileName(path)} faded={faded} />)}
           {text ? (
-            <View style={[styles.bubble, faded && styles.youSending]}>
-              <StatusMark status={status} />
+            <View style={styles.bubble}>
+              {fill}
+              {mark}
               {words}
             </View>
           ) : (
-            <StatusMark status={status} />
+            mark
           )}
         </>
       ) : (
         <>
-          <StatusMark status={status} />
+          {fill}
+          {mark}
           {words}
         </>
       )}
@@ -114,48 +161,39 @@ export function Outgoing({
   );
 }
 
-/**
- * Where a message of yours stands, as a mark in the gutter to the left of its
- * bubble: a dashed ring while it is sent, an amber clock while the agent — or
- * the desktop, for a message to an agent not running yet — holds it, a red !
- * when it never arrived, a faint tick once it is in.
- *
- * Centred on the bubble's first line, however many lines the message runs to,
- * and drawn outside the bubble's box: it never shifts the text, never changes
- * where a long message wraps, and changing from one mark to the next — or the
- * tick moving on to the next message — moves nothing else. Shape as well as
- * colour tells the marks apart.
- */
-export function StatusMark({ status }: { status: OutgoingStatus | 'delivered' }) {
-  return (
-    <View pointerEvents="none" style={styles.statusMark}>
-      <Svg width={14} height={14} viewBox="0 0 14 14">
-        {status === 'sending' ? (
-          <Circle cx={7} cy={7} r={5.25} fill="none" stroke={t.faint} strokeWidth={1.5} strokeDasharray="3 2.5" />
-        ) : status === 'queued' || status === 'held' ? (
-          <>
-            <Circle cx={7} cy={7} r={5.25} fill="none" stroke={t.quotaWarm} strokeWidth={1.5} />
-            <Path d="M7 4.2V7l2 1.3" fill="none" stroke={t.quotaWarm} strokeWidth={1.5} strokeLinecap="round" />
-          </>
-        ) : status === 'unseen' ? (
-          <>
-            <Circle cx={7} cy={7} r={6} fill={t.failed} />
-            <Path d="M7 3.8v3.8" stroke={t.backdrop} strokeWidth={1.6} strokeLinecap="round" />
-            <Circle cx={7} cy={9.9} r={0.95} fill={t.backdrop} />
-          </>
-        ) : (
-          <Path
-            d="M3.5 7.3 5.9 9.6 10.5 4.6"
-            fill="none"
-            stroke={t.faint}
-            strokeWidth={1.6}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        )}
-      </Svg>
-    </View>
-  );
+/** A bubble's fill: a touch of its mark's colour, fading to the next as the
+ * mark changes — from `from`, for a message on screen as something else just
+ * before this bubble was drawn. Laid under the bubble's words, at its size
+ * and corners. */
+export function Fill({ tone, from }: { tone: Tone; from?: Tone }) {
+  const fill = useSharedValue(FILLS[from ?? tone]);
+  useEffect(() => {
+    fill.set(withTiming(FILLS[tone], { duration: 320, easing: Easing.inOut(Easing.quad), ...motion }));
+  }, [tone, fill]);
+  const style = useAnimatedStyle(() => ({ backgroundColor: fill.get() }));
+  return <Animated.View pointerEvents="none" style={[styles.fill, style]} />;
+}
+
+const FILLS: Record<Tone, string> = {
+  // Faded over the desk while it is sent, as one solid colour.
+  sending: blend(t.backdrop, t.selection, 0.7),
+  queued: blend(t.selection, t.quotaWarm, 0.12),
+  held: blend(t.selection, t.quotaWarm, 0.12),
+  unseen: blend(t.selection, t.failed, 0.14),
+  plain: t.selection,
+};
+const FADED = 0.7;
+const dim = (tone: Tone) => tone === 'sending' || tone === 'held';
+
+/** Words of yours: faded while they are sent or held, and fading to full as
+ * they go on — from `from`, as for `Fill`. */
+export function Ink({ faded = false, from, children }: { faded?: boolean; from?: Tone; children: ReactNode }) {
+  const ink = useSharedValue((from ? dim(from) : faded) ? FADED : 1);
+  useEffect(() => {
+    ink.set(withTiming(faded ? FADED : 1, { duration: 220, easing: Easing.out(Easing.quad), ...motion }));
+  }, [faded, ink]);
+  const style = useAnimatedStyle(() => ({ opacity: ink.get() }));
+  return <Animated.View style={style}>{children}</Animated.View>;
 }
 
 /** The agent at work: a ring orbiting its mark, and what it is doing — or what
@@ -348,6 +386,9 @@ function FittedWorkingWords({ what, width, fontScale, shine }: { what: string; w
  * units, drawn at 14pt. */
 const NUDGE = (1.5 * 14) / 24;
 const COMPACTING = 'Compacting conversation';
+/** Room past the measured words for SVG's wider setting of them; under the
+ * row's 10pt gap, so it never reaches the rule. */
+const SLACK = 8;
 
 /**
  * The agent compacting its conversation, as a line above the composer: its
@@ -440,8 +481,11 @@ function CompactingWords({ shine }: { shine: SharedValue<number> }) {
       </Text>
     );
   }
+  // SVG sets the words a touch wider than native text measured them, which
+  // clipped the last letter: the canvas runs on into the gap before the rule
+  // without taking up any more of the line.
   return (
-    <Svg width={measured.width} height={24} accessible={false}>
+    <Svg width={measured.width + SLACK} height={24} accessible={false} style={{ marginRight: -SLACK }}>
       <Defs>
         <AnimatedGradient id={id} gradientUnits="userSpaceOnUse" y1={0} y2={0} animatedProps={gradient}>
           <Stop offset="0" stopColor={t.dim} />
@@ -606,14 +650,16 @@ const styles = StyleSheet.create({
   // A message of yours with photos or files: them, then its bubble.
   yours: { alignSelf: 'flex-end', maxWidth: '86%', alignItems: 'flex-end', gap: 4 },
   bubble,
-  // Faded while sending — the fill and the words, not the mark beside them —
-  // at the delivered bubble's size and corners.
-  youSending: { backgroundColor: tint(t.selection, 0.7) },
-  youSendingText: { opacity: 0.7 },
-  // In the gutter left of the bubble, centred on the first line: the bubble's
-  // top padding, then half of a 20pt line less half the 14pt mark.
-  statusMark: { position: 'absolute', left: -20, top: 12 },
+  // Under the words, at the bubble's size and corners.
+  fill: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: bubble.borderRadius,
+    borderBottomRightRadius: bubble.borderBottomRightRadius,
+  },
   youText: { fontFamily: font.prose, fontSize: size.body, lineHeight: 20, color: t.text },
+  commandWords: { gap: 6 },
+  command: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, backgroundColor: t.sunken, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
+  commandName: { fontFamily: font.code, fontSize: size.detail, color: t.text },
   held: { opacity: 0.7 },
   working: { height: 22, flexDirection: 'row', alignItems: 'center', gap: 10 },
   // A 22pt ring in the reply's 14pt mark column: words still start at 24pt.

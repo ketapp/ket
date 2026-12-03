@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
-import { Aside, Changes, Check, Clipboard as ClipboardGlyph, Exclaim, Loader, TerminalWindow } from './icons';
+import { Aside, Changes, Check, Clipboard as ClipboardGlyph, Exclaim, Gauge, Loader, TerminalWindow } from './icons';
 import { SessionPill, type SessionPicks } from './SessionPicks';
 import { Bar, Button, IconCluster, Pill } from './ui';
 import { font, size, t, tint } from '../lib/theme';
@@ -84,6 +84,7 @@ export function ChatNote({
   onDismiss,
   onCopy,
   jobs,
+  limit,
 }: {
   text: string;
   tone: Tone;
@@ -91,11 +92,14 @@ export function ChatNote({
   onDismiss: () => void;
   onCopy: (text: string) => void;
   jobs?: ReactNode;
+  /** The session's stop at a limit, while it stands — see `ChatLimit`. */
+  limit?: ReactNode;
 }) {
   return (
     <View pointerEvents="box-none" style={styles.anchor}>
       <View pointerEvents="box-none" style={styles.hang}>
         {jobs}
+        {limit}
         {text ? (
           <Animated.View key={text} entering={FadeIn.duration(160)} exiting={FadeOut.duration(160)} pointerEvents="box-none" style={styles.note}>
             <Pressable
@@ -136,6 +140,29 @@ export function ChatJobs({ count, onPress }: { count: number; onPress: () => voi
         tone={t.running}
         onPress={onPress}
       />
+    </Animated.View>
+  );
+}
+
+/** The session stopped at a limit while its composer stays: the note's own
+ * capsule in the quota's colour, there for as long as the stop stands. A
+ * tap brings up the stop's sheet, where the ways on are. */
+export function ChatLimit({ text, onPress }: { text: string; onPress: () => void }) {
+  return (
+    <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(160)} pointerEvents="box-none" style={styles.note}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${text} Show what you can do`}
+        onPress={onPress}
+        style={({ pressed }) => [styles.capsule, pressed && { opacity: 0.85 }]}
+      >
+        <View style={[styles.mark, { backgroundColor: tint(t.quotaHot, 0.18) }]}>
+          <Gauge size={14} color={t.quotaHot} weight={2.2} />
+        </View>
+        <View style={styles.words}>
+          <Text style={styles.text}>{text}</Text>
+        </View>
+      </Pressable>
     </Animated.View>
   );
 }

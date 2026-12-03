@@ -177,6 +177,7 @@ pub(super) fn turns_of(record: &serde_json::Value, turns: &mut Vec<Turn>) {
                     text: tool_line(name, Some(&input)),
                     tool: name.to_owned(),
                     images: 0,
+                    at_ms: 0,
                 });
             }
         }

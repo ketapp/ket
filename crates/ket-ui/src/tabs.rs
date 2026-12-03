@@ -35,6 +35,7 @@ use crate::ui::filetype::{file_mark, icon_mark};
 use crate::ui::icon::Icon;
 use crate::ui::menu::{MenuEntry, MenuItem, MenuKey, OpenMenu, dropdown};
 
+mod close;
 mod landing;
 use landing::{body_area, body_drop, drop_wash, tab_rule};
 
@@ -1287,33 +1288,6 @@ impl Shell {
         ))
     }
 
-    /// Closes one tab — asking first when it is a terminal running a CLI
-    /// agent session, since that closes over a live conversation rather than
-    /// an empty pty. Every other tab kind, and a plain shell, close at once.
-    pub(crate) fn request_close_tab(&mut self, pane: PaneId, index: usize, cx: &mut Context<Self>) {
-        let session = self
-            .space()
-            .and_then(|space| space.root.leaf(pane))
-            .and_then(|(tabs, _)| tabs.get(index))
-            .and_then(|tab| match tab.kind {
-                TabKind::Terminal(terminal) => Some(terminal),
-                _ => None,
-            })
-            .and_then(|terminal| {
-                let agent = self.terminals.get(&terminal)?.agent.as_deref()?;
-                Some((terminal, agent_label(agent).into()))
-            });
-
-        match session {
-            Some((terminal, agent)) => {
-                self.menu = None;
-                self.confirm_close_session = Some(CloseSessionConfirm { terminal, agent });
-            }
-            None => self.close_tab_now(pane, index),
-        }
-        cx.notify();
-    }
-
     /// Pins or unpins one tab — see [`Space::set_pinned`].
     pub(crate) fn set_tab_pinned(
         &mut self,
@@ -1337,64 +1311,6 @@ impl Shell {
         // position. Same reasoning as `close_tab_now`.
         self.cancel_tab_rename();
         self.persist_layout();
-        cx.notify();
-    }
-
-    /// Closes the tabs of the menu's strip whose index `sweep` picks — the
-    /// bulk closes: Close Others, and Close Tabs To The Right or Left.
-    ///
-    /// Pinned tabs are passed over without a word: staying put through a
-    /// sweep is what pinning one asked for. Tabs running an agent session are
-    /// left open too. Closing one asks first, because it ends a live
-    /// conversation, and a menu row that raised a confirmation per session —
-    /// or ended them all on a single click — would be the wrong side of that.
-    /// Those are said, so a strip that is not as short as expected is
-    /// explained rather than mysterious.
-    ///
-    /// Closed from the rightmost down, so the indices still to be closed do
-    /// not move under the ones already gone.
-    fn close_tabs_around(
-        &mut self,
-        target: TabContextTarget,
-        sweep: impl Fn(usize) -> bool,
-        cx: &mut Context<Self>,
-    ) {
-        let Some((tabs, _)) = self.space().and_then(|space| space.root.leaf(target.pane)) else {
-            return;
-        };
-
-        let mut closing = Vec::new();
-        let mut kept = 0usize;
-        for (index, tab) in tabs.iter().enumerate() {
-            if !sweep(index) || tab.pinned {
-                continue;
-            }
-            let is_session = match tab.kind {
-                TabKind::Terminal(terminal) => self
-                    .terminals
-                    .get(&terminal)
-                    .is_some_and(|terminal| terminal.agent.is_some()),
-                _ => false,
-            };
-            if is_session {
-                kept += 1;
-            } else {
-                closing.push(index);
-            }
-        }
-
-        for index in closing.into_iter().rev() {
-            self.close_tab_now(target.pane, index);
-        }
-
-        if kept > 0 {
-            let noun = if kept == 1 { "session" } else { "sessions" };
-            self.toast(
-                crate::ui::toast::Tone::Info,
-                format!("Kept {kept} agent {noun} open"),
-                cx,
-            );
-        }
         cx.notify();
     }
 

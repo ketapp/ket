@@ -1756,7 +1756,14 @@ pub(super) fn run() -> Result<()> {
     let token = format!("host-{}", agent_hooks::new_token());
     let hook_bindings = agent_hooks::HookBindings::default();
     let hook_listener = Listener::start_bound(hook_bindings.clone()).map_err(host_error)?;
-    agent_hooks::publish_host_endpoint(hook_listener.port(), &token).map_err(host_error)?;
+    // The endpoint file is one path under `$HOME`, read by every hook, so
+    // only the owner's host may write it: a sandboxed `XDG_DATA_HOME` host
+    // writing it took the questions of every real agent to a dead port. Its
+    // own agents still reach it through the port and token they launch with.
+    let owners = crate::paths::home()?.join(".local/share/ket/host");
+    if dir == owners {
+        agent_hooks::publish_host_endpoint(hook_listener.port(), &token).map_err(host_error)?;
+    }
 
     // Whatever is there belongs to a host that has died: the lock says so.
     let _ = std::fs::remove_file(&socket);

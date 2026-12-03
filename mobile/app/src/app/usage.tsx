@@ -5,8 +5,8 @@
 // desktop reads it; this only draws what it last said.
 //
 // Each agent is a heading on the desk, its plan and what of it is running
-// here beside its name, over a ruled card of its plan's windows, each led by
-// a ring of how much of it is used. Over them all, any session its plan has
+// here beside its name, over a ruled card of its plan's windows, each a line
+// over a meter of how much of it is used, filled with the heat it has reached. Over them all, any session its plan has
 // stopped, with Switch to hand its task to another agent.
 
 import {
@@ -27,10 +27,10 @@ import {
   AgentTile,
   Card,
   Dot,
+  Meter,
   Pill,
   ProjectHeading,
   Prose,
-  Ring,
   Row,
   RuledCard,
   Screen,
@@ -45,7 +45,18 @@ import { useSplit } from '../lib/layout';
 import { isOver, limitKey, pickAgent, reopenLimitSheet, stoppedAt } from '../lib/limits';
 import { getDesktop, heldDesktop, saveDesktop } from '../lib/store';
 import { font, size, t } from '../lib/theme';
-import { compactDuration, hasReading, heard, metadata, pressure, resetsIn, sessions, useNow, usedOf } from '../lib/usage';
+import {
+  compactDuration,
+  HEAT,
+  hasReading,
+  heard,
+  metadata,
+  pressure,
+  resetsIn,
+  sessions,
+  useNow,
+  usedOf,
+} from '../lib/usage';
 
 export default function Usage() {
   // Opened from the tab bar, a new screen each time: the connections already
@@ -186,7 +197,7 @@ function Agent({ provider, live, now }: { provider: ProviderUsage; live: number;
         }
       />
       {reading ? (
-        <RuledCard style={styles.cardGap}>
+        <RuledCard unmarked style={styles.cardGap}>
           {provider.windows.map((window) => (
             <Window key={window.name} window={window} now={now} />
           ))}
@@ -196,8 +207,8 @@ function Agent({ provider, live, now }: { provider: ProviderUsage; live: number;
   );
 }
 
-/** One window of a plan: a ring of how much is used, its name over when it
- * resets, and the figure. */
+/** One window of a plan: its name, when it resets and the figure on one
+ * line, over a meter of how much is used. */
 function Window({ window, now }: { window: UsageWindow; now: number }) {
   const used = usedOf(window);
   const ramp = pressure(used);
@@ -205,11 +216,14 @@ function Window({ window, now }: { window: UsageWindow; now: number }) {
   return (
     <Row
       ruled
-      mark={<Ring share={used / 100} color={ramp ?? t.dim} label={`${used.toFixed(0)}% used`} />}
+      beside
       title={window.name}
-      detail={reset ? `Resets in ${reset}` : undefined}
+      detail={reset ? `resets in ${reset}` : undefined}
+      detailColor={t.faint}
       meta={<Text style={[styles.figure, ramp ? { color: ramp } : null]}>{used.toFixed(0)}%</Text>}
-    />
+    >
+      <Meter fraction={used / 100} gradient={HEAT} height={8} style={styles.meter} />
+    </Row>
   );
 }
 
@@ -233,6 +247,8 @@ const styles = StyleSheet.create({
   page: { paddingHorizontal: 16, paddingTop: 18, gap: 16, paddingBottom: TAB_BAR_ROOM },
   // A card under its heading.
   cardGap: { marginTop: 6 },
+  // 9 under its line, on a track a step darker than the shared one.
+  meter: { marginTop: 6, backgroundColor: t.hover },
   running: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   runningText: { fontFamily: font.chromeMedium, fontSize: 12, color: t.dim, fontVariant: ['tabular-nums'] },
   figure: { fontFamily: font.chromeSemibold, fontSize: size.body, color: t.text, fontVariant: ['tabular-nums'] },

@@ -399,6 +399,7 @@ fn read_conversation(
                     text: turn.text,
                     tool: turn.tool,
                     images: turn.images,
+                    at_ms: turn.at_ms,
                 })
                 .collect(),
             next: chunk.next,

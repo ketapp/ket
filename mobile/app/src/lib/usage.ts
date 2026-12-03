@@ -7,7 +7,19 @@ import { type HostSnapshot, type ProviderUsage, type UsageWindow, UsageStatus } 
 import { useEffect, useState } from 'react';
 
 import type { ConnectionState } from './connection';
-import { t } from './theme';
+import { mix, t } from './theme';
+
+/** What a window's meter fills with: grey while there is room, then the
+ * ramp's colours at 70, 80 and 90, across the whole track — so a meter shows
+ * only as much of the heat as it has reached. */
+export const HEAT: readonly (readonly [number, string])[] = [
+  [0, t.faint],
+  [0.58, mix(t.dim, t.text, 0.6)],
+  [0.7, t.quotaWarm],
+  [0.8, t.quotaHot],
+  [0.9, t.quotaCritical],
+  [1, t.quotaCritical],
+];
 
 /** A quota's colour at `used` percent, or none while it is nothing to note. */
 export function pressure(used: number): string | undefined {

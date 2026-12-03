@@ -7,6 +7,7 @@ import type { AgentChoice, AgentModes, AgentSettings } from '@ket/remote';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 import { font, t } from '../lib/theme';
+import { Spinner } from './ui/marks';
 import { PRESSED, surface } from './ui/surface';
 import { Sheet, SheetItem, SheetList, SheetNote } from './Sheet';
 
@@ -49,8 +50,9 @@ function Segments({
               adjustsFontSizeToFit
               minimumFontScale={0.8}
             >
-              {going ? `${choice.label}…` : choice.label}
+              {choice.label}
             </Text>
+            {going ? <Spinner size={13} color={t.text} /> : null}
           </TouchableOpacity>
         );
       })}
@@ -112,8 +114,9 @@ export function ModelSheet({
               <SheetItem
                 key={model.id}
                 role="radio"
-                label={going ? `${model.label}…` : model.label}
+                label={model.label}
                 on={moving ? going : model.id === settings.model}
+                icon={going ? <Spinner size={17} color={t.brand} /> : undefined}
                 held={held}
                 onPress={() => onModel(model)}
               />
@@ -148,8 +151,17 @@ const styles = StyleSheet.create({
   group: { gap: 8 },
   label: { fontFamily: font.proseMedium, fontSize: 13, color: t.dim },
   segments: { flexDirection: 'row', gap: 6, padding: 4, borderRadius: 12, ...surface.well },
-  segment: { flex: 1, height: 38, borderRadius: 9, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  segment: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 5,
+    height: 38,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
   segmentOn: { backgroundColor: t.selection },
-  segmentText: { fontFamily: font.prose, fontSize: 13.5, color: t.dim },
+  segmentText: { flexShrink: 1, fontFamily: font.prose, fontSize: 13.5, color: t.dim },
   segmentTextOn: { fontFamily: font.proseMedium, color: t.text },
 });

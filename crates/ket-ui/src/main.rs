@@ -107,6 +107,7 @@ mod snippets;
 mod starting;
 mod status_bar;
 mod storage;
+mod system_browsers;
 mod tab_context;
 mod tabs;
 mod terminal;
@@ -796,10 +797,6 @@ struct Shell {
     /// Worktrees whose subagent rows are folded away. Open by default, and
     /// not persisted: a subagent is gone long before a restart.
     pub(crate) collapsed_subagents: std::collections::HashSet<WorktreeId>,
-    /// How wide each worktree row's trailing column was last drawn — the
-    /// ring, pull request and work mark at its end — so its subagent rows
-    /// can end their figures short of that column rather than out past it.
-    pub(crate) meta_widths: std::collections::HashMap<WorktreeId, Pixels>,
     /// The open "clear build output?" question, if there is one.
     pub(crate) confirm_clear_build: Option<crate::clear_build::ClearBuildConfirm>,
     /// Worktrees whose build output is being cleared right now, so a second
@@ -859,6 +856,9 @@ struct Shell {
     /// Which worktrees the sidebar lists. Not kept across runs: a filter
     /// left on "Waiting" is a sidebar that looks empty the next morning.
     pub(crate) sidebar_filter: crate::tree::SidebarFilter,
+    /// Worktrees opened while the filter is Unread, kept on it once read —
+    /// see `Shell::listed`. Emptied when the filter changes.
+    pub(crate) unread_kept: std::collections::HashSet<WorktreeId>,
     /// The gap a row being dragged in the sidebar would drop into, if any —
     /// what the insertion line is drawn in. See `crate::tree::DropTarget`.
     ///
@@ -1436,7 +1436,6 @@ impl Shell {
                     hovered_job: None,
                     hovered_worktree: None,
                     collapsed_subagents: std::collections::HashSet::new(),
-                    meta_widths: std::collections::HashMap::new(),
                     confirm_clear_build: None,
                     clearing_builds: Default::default(),
                     confirm_discard: None,
@@ -1449,6 +1448,7 @@ impl Shell {
                     hovered_header_action: None,
                     hovered_project_action: None,
                     sidebar_filter: Default::default(),
+                    unread_kept: std::collections::HashSet::new(),
                     activity_view: false,
                     header_compact: false,
                     sidebar_compact: false,
@@ -1630,7 +1630,6 @@ impl Shell {
             hovered_job: None,
             hovered_worktree: None,
             collapsed_subagents: std::collections::HashSet::new(),
-            meta_widths: std::collections::HashMap::new(),
             confirm_clear_build: None,
             clearing_builds: Default::default(),
             confirm_discard: None,
@@ -1643,6 +1642,7 @@ impl Shell {
             hovered_header_action: None,
             hovered_project_action: None,
             sidebar_filter: Default::default(),
+            unread_kept: std::collections::HashSet::new(),
             activity_view: false,
             header_compact: false,
             sidebar_compact: false,
@@ -1848,6 +1848,7 @@ impl Render for Shell {
         self.sync_ios_simulator_visibility(cx);
         self.sync_terminal_views(cx);
         self.check_session_asks(window, cx);
+        self.keep_opened_unread();
         self.see_front_tab(window, cx);
         self.read_arrived_worktree(window, cx);
         // Pictures whose tabs have closed since the last frame, while the

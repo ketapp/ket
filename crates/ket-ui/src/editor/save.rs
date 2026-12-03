@@ -21,6 +21,13 @@ impl Shell {
     }
     /// Saves an existing file, or asks for an Untitled buffer's first path.
     pub(super) fn save_editor(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.save_editor_then(key, false, cx);
+    }
+
+    /// Saves as [`Self::save_editor`] does and, with `close`, closes the
+    /// editor's tab once the write has landed. A save that fails, or a Save
+    /// panel that is cancelled, leaves the tab open with its edits.
+    pub(crate) fn save_editor_then(&mut self, key: &str, close: bool, cx: &mut Context<Self>) {
         let Some(state) = self.editors.get_mut(key) else {
             return;
         };
@@ -36,6 +43,9 @@ impl Shell {
                     // written, so the rail is out of date the instant this
                     // returns.
                     self.refresh_editor_marks(cx);
+                    if close {
+                        self.close_editor_tab(key, cx);
+                    }
                 }
                 Err(e) => self.note = Some(format!("could not save: {e}").into()),
             }
@@ -88,6 +98,9 @@ impl Shell {
                         this.note = Some(format!("saved {}", path.display()).into());
                         this.refresh_editor_marks(cx);
                         this.persist_layout();
+                        if close {
+                            this.close_editor_tab(editor_key.as_ref(), cx);
+                        }
                     }
                     Err(error) => this.note = Some(format!("could not save: {error}").into()),
                 }

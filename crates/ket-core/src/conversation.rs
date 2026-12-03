@@ -109,6 +109,9 @@ pub struct Turn {
     /// For the person, how many images the message carried. The agent's
     /// marks for them in the text, "[Image #1]", are left out of it.
     pub images: u32,
+    /// When it was said, Unix milliseconds: the time on the record that
+    /// began it. Zero where the agent keeps none, as Grok's transcript does.
+    pub at_ms: u64,
 }
 
 /// What one read found.
@@ -329,7 +332,9 @@ fn read_with(
             continue;
         }
         if let Ok(record) = serde_json::from_slice::<serde_json::Value>(line) {
+            let from = turns.len();
             parse(&record, &mut turns);
+            dated(&mut turns, from, claude::dated(&record).unwrap_or_default());
         }
     }
     if fresh && turns.len() > FIRST_TURNS {
@@ -346,6 +351,15 @@ fn read_with(
         start + end as u64
     };
     Ok(Read_ { turns, next, fresh })
+}
+
+/// Gives the turns `turns[from..]` — what one record added — the time the
+/// record was written. A turn the record only added words to keeps the time
+/// it began with.
+fn dated(turns: &mut [Turn], from: usize, at_ms: u64) {
+    for turn in turns.iter_mut().skip(from) {
+        turn.at_ms = at_ms;
+    }
 }
 
 /// Gives the person's turn among `turns[from..]` — what one record added —
@@ -365,6 +379,7 @@ fn carried(turns: &mut Vec<Turn>, from: usize, images: u32) {
             text: String::new(),
             tool: String::new(),
             images,
+            at_ms: 0,
         }),
     }
 }
@@ -467,6 +482,7 @@ fn push_text(turns: &mut Vec<Turn>, kind: TurnKind, text: &str) {
                 text: clip(&command),
                 tool: String::new(),
                 images: 0,
+                at_ms: 0,
             });
             return;
         }
@@ -480,6 +496,7 @@ fn push_text(turns: &mut Vec<Turn>, kind: TurnKind, text: &str) {
                 text: clip(&format!("!{command}")),
                 tool: String::new(),
                 images: 0,
+                at_ms: 0,
             });
             return;
         }
@@ -496,6 +513,7 @@ fn push_text(turns: &mut Vec<Turn>, kind: TurnKind, text: &str) {
                     text: clip(&printed.join("\n")),
                     tool: "Bash".to_owned(),
                     images: 0,
+                    at_ms: 0,
                 });
             }
             return;
@@ -508,6 +526,7 @@ fn push_text(turns: &mut Vec<Turn>, kind: TurnKind, text: &str) {
                     text: clip(line),
                     tool: "Command".to_owned(),
                     images: 0,
+                    at_ms: 0,
                 });
             }
             return;
@@ -530,6 +549,7 @@ fn push_text(turns: &mut Vec<Turn>, kind: TurnKind, text: &str) {
         text: clip(text),
         tool: String::new(),
         images: 0,
+        at_ms: 0,
     });
 }
 

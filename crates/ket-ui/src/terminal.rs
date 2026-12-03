@@ -36,7 +36,9 @@
 //! to a hand over one, and a click offers to open it in a ket browser tab,
 //! open it in the system's browser, or copy its URL
 //! (`Shell::open_link_menu`); a drag that starts on one selects instead of
-//! opening. A program that asked for the mouse owns a plain click there,
+//! opening. A command spelled out in the text, `npm run dev` say, is
+//! underlined the same way and offers to run it in a new terminal tab or
+//! copy it ([`command_link`]). A program that asked for the mouse owns a plain click there,
 //! so `Cmd`-click reaches a link inside one. Selection state lives in
 //! `alacritty_terminal`'s own `Term::selection`, which is what makes copy
 //! a one-liner and keeps the selection anchored through
@@ -50,6 +52,7 @@
 
 pub(crate) mod cli;
 mod colors;
+mod command_link;
 mod element;
 mod find;
 mod keys;
@@ -95,6 +98,7 @@ use crate::paint::paint;
 use crate::tabs::{PaneId, Tab, TabKind};
 use crate::ui::toast::Tone;
 
+use self::command_link::{command_span, row_command_spans};
 use self::element::{FrameState, GridCache, GridFont, Owners, TerminalElement, mode_of};
 use self::find::{FindPaint, TerminalFind};
 use self::keys::{is_interrupt, keystroke_to_bytes};
@@ -364,6 +368,8 @@ pub(crate) struct Link {
     row: usize,
     /// The columns it covers on that row.
     cols: Range<usize>,
+    /// A command to run rather than a page to open — see [`command_link`].
+    command: bool,
 }
 
 /// ket's permission rules, told to OpenCode in its inline config: ket has
@@ -1255,6 +1261,23 @@ impl Shell {
     /// explicitly; "terminal" no longer means either.
     pub(crate) fn open_terminal_tab_in(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         self.open_session_tab_in(pane, None, false, false, None, None, cx);
+    }
+
+    /// Opens a new shell tab in `pane` and runs `command` in it once the
+    /// shell has drawn its prompt: Run, on a command clicked in a terminal.
+    pub(crate) fn run_in_new_terminal(
+        &mut self,
+        pane: PaneId,
+        command: String,
+        cx: &mut Context<Self>,
+    ) {
+        let before = self.next_terminal;
+        self.open_terminal_tab_in(pane, cx);
+        if self.next_terminal == before {
+            self.toast(Tone::Error, "Could not open a terminal to run that in", cx);
+            return;
+        }
+        self.type_when_shell_ready(TerminalId(before), command, |_, _, _| {}, cx);
     }
 
     /// Opens a fresh session with the named agent in one named pane, never
@@ -3043,7 +3066,11 @@ impl Shell {
                         .map_or(space.focused, |(pane, _)| pane)
                 });
                 match pane {
+                    Some(pane) if link.command => {
+                        self.open_command_menu(link.uri, pane, event.position);
+                    }
                     Some(pane) => self.open_link_menu(link.uri, pane, event.position),
+                    None if link.command => {}
                     None => cx.open_url(&link.uri),
                 }
                 cx.notify();
@@ -3461,7 +3488,7 @@ impl EntityInputHandler for Shell {
 }
 
 /// The link under `cell`, if any: an OSC 8 hyperlink the program attached
-/// to the cell, or a URL spelled out in the row's text.
+/// to the cell, or a URL or command spelled out in the row's text.
 fn link_at(term: &Terminal, cell: Cell, display_offset: usize) -> Option<Link> {
     term.with_term(|term| {
         let grid = term.grid();
@@ -3490,14 +3517,18 @@ fn link_at(term: &Terminal, cell: Cell, display_offset: usize) -> Option<Link> {
                 uri: link.uri().to_owned(),
                 row: cell.row,
                 cols: start..end,
+                command: false,
             });
         }
 
         let chars: Vec<char> = (0..cols).map(|col| at(col).c).collect();
-        url_span(&chars, cell.col).map(|span| Link {
+        let url = url_span(&chars, cell.col).map(|span| (span, false));
+        let (span, command) = url.or_else(|| Some((command_span(&chars, cell.col)?, true)))?;
+        Some(Link {
             uri: chars[span.clone()].iter().collect(),
             row: cell.row,
             cols: span,
+            command,
         })
     })
 }
@@ -3505,9 +3536,9 @@ fn link_at(term: &Terminal, cell: Cell, display_offset: usize) -> Option<Link> {
 /// Every link on one row of the visible screen, as the columns it covers.
 ///
 /// The element underlines these, so a link looks clickable before the
-/// pointer reaches it. Same two sources as [`link_at`], and an OSC 8
-/// hyperlink wins over text that merely looks like a URL underneath it —
-/// the program said where those cells point.
+/// pointer reaches it. Same sources as [`link_at`], and an OSC 8 hyperlink
+/// wins over text that merely looks like a URL or command underneath it —
+/// the program said where those cells point — as a URL does over a command.
 ///
 /// One row rather than the screen: the element re-walks only the rows the
 /// program changed, and a URL here never spans rows, so a row's links are
@@ -3538,7 +3569,10 @@ fn row_link_spans<T: EventListener>(
     }
 
     let chars: Vec<char> = (0..cols).map(|col| at(col).c).collect();
-    for span in row_url_spans(&chars) {
+    let found = row_url_spans(&chars)
+        .into_iter()
+        .chain(row_command_spans(&chars));
+    for span in found {
         let overlaps = |other: &Range<usize>| span.start < other.end && other.start < span.end;
         if !spans.iter().any(overlaps) {
             spans.push(span);

@@ -14,6 +14,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import Animated, { Easing, Keyframe, ReduceMotion } from 'react-native-reanimated';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { font, size, t, tint } from '../../lib/theme';
 import { PRESSED, surface } from './surface';
@@ -413,19 +414,40 @@ export function IconCluster({
 export function Meter({
   fraction,
   color = t.accent,
+  gradient,
   height = 6,
   style,
 }: {
   fraction: number;
   color?: string;
+  /** A fill of these stops (offset 0 to 1, colour) in place of `color`,
+   * spread across the whole track rather than the fill, so the fill shows
+   * only as much of it as it reaches. */
+  gradient?: readonly (readonly [number, string])[];
   height?: number;
   style?: StyleProp<ViewStyle>;
 }) {
   const share = Number.isFinite(fraction) ? Math.min(1, Math.max(0, fraction)) : 0;
+  const fill = { width: `${share * 100}%`, minWidth: height, height, borderRadius: height / 2 } as const;
   return (
     <View style={[styles.meter, { height, borderRadius: height / 2 }, style]}>
-      {share > 0 ? (
-        <View style={{ width: `${share * 100}%`, minWidth: height, height, borderRadius: height / 2, backgroundColor: color }} />
+      {share > 0 && gradient ? (
+        <View style={[fill, { overflow: 'hidden' }]}>
+          <View style={{ width: `${100 / share}%`, height }}>
+            <Svg width="100%" height="100%">
+              <Defs>
+                <LinearGradient id="fill" x1="0" y1="0" x2="1" y2="0">
+                  {gradient.map(([offset, stop]) => (
+                    <Stop key={offset} offset={offset} stopColor={stop} />
+                  ))}
+                </LinearGradient>
+              </Defs>
+              <Rect width="100%" height="100%" fill="url(#fill)" />
+            </Svg>
+          </View>
+        </View>
+      ) : share > 0 ? (
+        <View style={[fill, { backgroundColor: color }]} />
       ) : null}
     </View>
   );

@@ -78,3 +78,20 @@ export function grouped(turns: Turn[]): { at: number; tools?: Turn[] }[] {
   }
   return items;
 }
+
+/** A quiet this long between one turn and the next is marked in the chat. */
+export const QUIET_MS = 6 * 60 * 60 * 1000;
+
+/** For each of `turns`, the time to mark over it: when it was said, for one
+ * that picks the conversation up again after QUIET_MS or more without a
+ * word; zero for the rest, and where the desktop can't tell (before 1.42, or
+ * an agent that keeps no times). */
+export function resumed(turns: Turn[]): number[] {
+  let last = 0;
+  return turns.map((turn) => {
+    const at = Number(turn.atMs);
+    const mark = at > 0 && last > 0 && at - last >= QUIET_MS ? at : 0;
+    if (at > 0) last = at;
+    return mark;
+  });
+}

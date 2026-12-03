@@ -468,7 +468,8 @@ describe('Session', () => {
     await waitFor(() => expect(view.getByText('Out of usage')).toBeTruthy());
     await fireEvent.press(view.getByText('Wait for it'));
     await waitFor(() => expect(view.queryByText('Out of usage')).toBeNull());
-    expect(view.getByText('Usage limit reached')).toBeTruthy();
+    // The composer stays, so the stop is the note over the chat.
+    expect(view.getByText('Usage limit reached.')).toBeTruthy();
     expect(view.getByPlaceholderText(/Message/)).toBeTruthy();
     await view.unmount();
   });
@@ -479,10 +480,11 @@ describe('Session', () => {
     mockConn = connection(stopped, { hostMinor: 38 });
     mockConn.snapshot = { ...mockConn.snapshot, agents: ['claude'], usage: [] };
     const view = await render(<Session />);
-    await waitFor(() => expect(view.getByText('Out of usage')).toBeTruthy());
+    // A model's stop is named for the model; this one's agent said none.
+    await waitFor(() => expect(view.getByText('Model limit reached')).toBeTruthy());
     await fireEvent.press(view.getByText('Wait for it'));
-    await waitFor(() => expect(view.queryByText('Out of usage')).toBeNull());
-    expect(view.getByText('Usage limit reached')).toBeTruthy();
+    await waitFor(() => expect(view.queryByText('Model limit reached')).toBeNull());
+    expect(view.getByText('Model limit reached. Switch model to carry on.')).toBeTruthy();
     expect(view.getByPlaceholderText(/Message/)).toBeTruthy();
     await view.unmount();
   });
@@ -619,9 +621,10 @@ describe('Session', () => {
     });
     const view = await render(<Session />);
     await waitFor(() => expect(view.getByText('cargo check')).toBeTruthy());
-    // The turn's own hold, and one inside each sideways scroller: a hold
+    // The turn's own hold, one inside each sideways scroller, and one on the
+    // table's first column, which stays put beside its scroller: a hold
     // only on the turn kept the scroll view from starting a drag.
-    expect(view.getAllByHintText('Hold to copy')).toHaveLength(3);
+    expect(view.getAllByHintText('Hold to copy')).toHaveLength(4);
     await fireEvent(view.getByText('Cache'), 'longPress');
     expect(mockCopied).toHaveBeenLastCalledWith(text);
     await fireEvent(view.getByText('cargo check'), 'longPress');

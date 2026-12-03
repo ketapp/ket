@@ -133,7 +133,9 @@ pub fn claude_mode(session: &str) -> Option<String> {
         // sent in: all there is for a session started in a mode by a flag
         // or a setting, which never changed it.
         let kind = record.get("type").and_then(|t| t.as_str());
-        if !matches!(kind, Some("permission-mode" | "user")) {
+        if !matches!(kind, Some("permission-mode" | "user"))
+            || record.get("toolUseResult").is_some()
+        {
             continue;
         }
         if let Some(mode) = record.get("permissionMode").and_then(|m| m.as_str()) {

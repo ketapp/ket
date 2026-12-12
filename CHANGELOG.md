@@ -13,6 +13,8 @@ words; no internal names, no commit hashes. ket reads this file
 
 ## Unreleased
 
+## 0.4.0 — 2026-12-12
+
 ### New
 
 - On your phone, Settings › Text size draws every screen's words at Small,

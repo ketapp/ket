@@ -177,6 +177,14 @@ impl Roster {
                 // back with its next event.
                 None => self.children.clear(),
             },
+            // A turn that ended on an error — a plan's limit, an outage — is
+            // a `StopFailure`, and Claude lists no background tasks on it:
+            // only the error and the last message. The subagents it left have
+            // often died of the same error without a `SubagentStop`, and kept
+            // here they hold a lead at rest at working, so its model can't be
+            // changed to carry on. As after a `Stop` with no inventory, one
+            // still going comes back with its next event.
+            HookEvent::StopFailure => self.children.clear(),
             // Codex's cancelled turn carries no background inventory. Nothing
             // vouches for children left over from it; a survivor will report
             // again and recreate its row.

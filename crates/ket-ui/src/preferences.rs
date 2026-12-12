@@ -3254,7 +3254,7 @@ impl Shell {
                 t,
             ),
             Entry::setting(
-                "Theme Which palette to draw with. Desk Light Acqua Coral Punk Cobalt Ultraviolet Acid colours",
+                "Theme Which palette to draw with. Desk Light Acqua Coral Punk Cobalt Ultraviolet Acid Void colours",
                 row("Theme", "Which palette to draw with.", theme_select, t),
             ),
             setting(

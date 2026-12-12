@@ -20,10 +20,10 @@
 // On a phone it is the Worktrees tab. On a wide screen it is the sidebar,
 // always drawn, and what a row opens goes beside it (see lib/layout.ts).
 
-import { Activity, Answer_Choice, type ProjectSummary, type WorktreeSummary } from '@ket/remote';
-import { router, useFocusEffect, useGlobalSearchParams, usePathname } from 'expo-router';
+import { Activity, Answer_Choice, type ProjectSummary, type PullRequestSummary_State, type WorktreeSummary } from '@ket/remote';
+import { router, useFocusEffect, useGlobalSearchParams, useIsFocused, usePathname } from 'expo-router';
 import { type ComponentType, type ReactNode, createElement, useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View, type ViewInstance } from 'react-native';
+import { Alert, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View, type ViewInstance } from 'react-native';
 import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
@@ -31,6 +31,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Connecting } from './Connecting';
 import { HostHeader } from './HostHeader';
 import { ListSkeleton } from './ListSkeleton';
+import { usePullRequestList } from './PullRequestList';
 import { Track } from './Track';
 import { FloatMenu, type MenuItem, type MenuSection, type Place, placeOf } from './FloatMenu';
 import { Sheet, SheetItem, SheetList } from './Sheet';
@@ -44,6 +45,7 @@ import {
   Merge,
   Pin,
   PinOff,
+  PullRequestGlyph,
   Sparkle,
   Wildcard,
 } from './icons';
@@ -95,10 +97,13 @@ import {
   saveHiddenProjects,
   savePinnedProjects,
 } from '../lib/store';
-import { agentLabel, font, size, t, tint } from '../lib/theme';
+import { agentLabel, font, scaled, size, t, tint } from '../lib/theme';
 import { PRESSED } from './ui/surface';
 import { worktreeMenu } from './WorktreeMenu';
 import { WorktreeRow } from './WorktreeRow';
+
+/** No pull request merged from here yet: see `ConnectionState.pullRequestsEnded`. */
+const NONE_ENDED: ReadonlyMap<string, PullRequestSummary_State> = new Map();
 
 /** Between the last card, at rest, and the tab bar under it. */
 const FOOT_GAP = 10;
@@ -138,6 +143,10 @@ export function WorktreeList({ sidebar = false, refresh }: { sidebar?: boolean; 
     setFilter(next);
     setStay([]);
   };
+  // The PRs filter (desktop 1.44): the projects' pull requests in place of
+  // their worktrees.
+  const [pulls, setPulls] = useState(false);
+  const focused = useIsFocused();
   // The projects hidden on this phone, a sheet, while it is up.
   const [tucking, setTucking] = useState(false);
   const [menu, setMenu] = useState<{ worktree: WorktreeSummary; place: Place } | null>(null);
@@ -243,15 +252,6 @@ export function WorktreeList({ sidebar = false, refresh }: { sidebar?: boolean; 
     0,
   );
 
-  if (hosts !== null && hosts.length === 0) {
-    return (
-      <Screen>
-        <Unpaired />
-        <TabBar active="worktrees" needs={0} />
-      </Screen>
-    );
-  }
-
   // The projects listed: pinned first, then in the desktop's order, without
   // the hidden — unless an agent in one waits on you, which brings it back
   // until that is answered.
@@ -261,6 +261,27 @@ export function WorktreeList({ sidebar = false, refresh }: { sidebar?: boolean; 
   const projects = (hostState?.snapshot?.projects ?? [])
     .filter((project) => !hiddenHere(project) || waitsOnYou(project))
     .sort((a, b) => Number(pinnedHere(b)) - Number(pinnedHere(a)));
+  const canPulls = hostState !== null && hostState.hostMinor >= 44;
+  const showPulls = pulls && canPulls;
+  const pullList = usePullRequestList({
+    conn,
+    projects,
+    on: showPulls && focused && !filling,
+    closable: hostState !== null && hostState.hostMinor >= 46,
+    acted: hostState?.pullRequestsActed ?? 0,
+    ended: hostState?.pullRequestsEnded ?? NONE_ENDED,
+    open,
+  });
+
+  if (hosts !== null && hosts.length === 0) {
+    return (
+      <Screen>
+        <Unpaired />
+        <TabBar active="worktrees" needs={0} />
+      </Screen>
+    );
+  }
+
   const tucked = (hostState?.snapshot?.projects ?? []).filter(hiddenHere);
   const tuckedAway = tucked.filter((project) => !waitsOnYou(project)).length;
   const located = projects.flatMap((project) => project.worktrees.map((worktree) => ({ project, worktree })));
@@ -635,10 +656,17 @@ export function WorktreeList({ sidebar = false, refresh }: { sidebar?: boolean; 
       ) : (
         <>
           {/* What the list shows: an icon each, in its state's colour. */}
-          <Tabs
+          <Tabs<Filter | 'prs'>
             style={styles.tabs}
-            value={filter}
-            onChange={pickFilter}
+            value={showPulls ? 'prs' : filter}
+            onChange={(key) => {
+              if (key === 'prs') {
+                setPulls(true);
+                return;
+              }
+              setPulls(false);
+              pickFilter(key);
+            }}
             tabs={[
               {
                 key: 'all' as Filter,
@@ -674,8 +702,21 @@ export function WorktreeList({ sidebar = false, refresh }: { sidebar?: boolean; 
                 count: tally('ready'),
                 icon: () => <Merge size={15} color={t.merging} weight={1.9} />,
               },
+              // The projects' pull requests, read from GitHub when picked.
+              ...(canPulls
+                ? [
+                    {
+                      key: 'prs' as const,
+                      label: 'PRs',
+                      name: pullList.count === undefined ? 'Pull requests' : `Pull requests, ${pullList.count}`,
+                      count: pullList.count,
+                      icon: (on: boolean) => <PullRequestGlyph size={15} color={on ? t.text : t.dim} />,
+                    },
+                  ]
+                : []),
             ]}
           />
+          {showPulls ? pullList.head : null}
 
           <Animated.ScrollView
             // Mounted anew as the list lands, so it fades in over its skeleton.
@@ -685,15 +726,28 @@ export function WorktreeList({ sidebar = false, refresh }: { sidebar?: boolean; 
             keyboardDismissMode="on-drag"
             contentContainerStyle={[styles.list, { paddingBottom: under }, empty && styles.listEmpty]}
             // A project's heading stays at the top while its rows pass under it.
-            stickyHeaderIndices={listed.pinned}
+            stickyHeaderIndices={showPulls ? pullList.pinned : listed.pinned}
+            refreshControl={
+              showPulls ? <RefreshControl refreshing={pullList.refreshing} onRefresh={pullList.refresh} tintColor={t.dim} /> : undefined
+            }
           >
-            {listed.rows}
+            {showPulls ? pullList.rows : listed.rows}
           </Animated.ScrollView>
           <FootFade height={under} />
         </>
       )}
 
-      <TabBar active={sidebar ? tabAt(path) : 'worktrees'} needs={waitingEverywhere} sidebar={sidebar} />
+      <TabBar
+        active={sidebar ? tabAt(path) : 'worktrees'}
+        needs={waitingEverywhere}
+        sidebar={sidebar}
+        // Worktrees pressed again: back to All, from any other filter.
+        onAgain={() => {
+          if (sidebar && tabAt(path) !== 'worktrees') return;
+          setPulls(false);
+          if (filter !== 'all') pickFilter('all');
+        }}
+      />
 
       <FloatMenu
         open={menu !== null}
@@ -819,10 +873,10 @@ const styles = StyleSheet.create({
     gap: 8,
     borderRadius: size.radiusRow,
   },
-  tuckedText: { fontFamily: font.chrome, fontSize: 12, color: t.faint },
+  tuckedText: { fontFamily: font.chrome, fontSize: scaled(12), color: t.faint },
   show: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: size.radius, backgroundColor: t.selection },
   showText: { fontFamily: font.proseMedium, fontSize: size.label, color: t.text },
-  menuCount: { fontFamily: font.chrome, fontSize: 12, color: t.faint },
+  menuCount: { fontFamily: font.chrome, fontSize: scaled(12), color: t.faint },
   // Nothing on the desktop: the list grows to the screen, to centre the note.
   listEmpty: { flexGrow: 1 },
   note: { padding: 8 },

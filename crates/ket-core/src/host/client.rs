@@ -79,6 +79,10 @@ pub(crate) static PHONE_MERGES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// Worktrees whose failed checks phones asked this window to hand to their
 /// agents — see [`super::take_phone_fix_checks`].
 pub(crate) static PHONE_FIX_CHECKS: Mutex<Vec<(u64, String, String)>> = Mutex::new(Vec::new());
+/// Pull requests no worktree has, whose comments phones asked this window to
+/// hand to an agent in one made for them — see
+/// [`super::take_phone_pull_request`].
+pub(crate) static PHONE_PULL_REQUESTS: Mutex<Vec<super::PhonePullRequest>> = Mutex::new(Vec::new());
 /// Reviews phones asked this window to send to their worktrees' agents — see
 /// [`super::take_phone_review`].
 pub(crate) static PHONE_REVIEWS: Mutex<Vec<super::PhoneReview>> = Mutex::new(Vec::new());
@@ -97,6 +101,9 @@ pub(crate) static PHONE_WAKES: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new()
 /// What `ket browser` asked of this window's browser tabs, each with the
 /// host's request number — see [`super::take_browser_asks`].
 pub(crate) static BROWSER_ASKS: Mutex<Vec<super::BrowserAsk>> = Mutex::new(Vec::new());
+/// Worktrees phones opened since the window last looked — see
+/// [`super::take_phone_looks`].
+pub(crate) static PHONE_LOOKS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// Whether the host has said the store's worktrees changed since the window
 /// last looked — see [`super::take_worktrees_changed`].
 pub(crate) static WORKTREES_CHANGED: AtomicBool = AtomicBool::new(false);
@@ -827,6 +834,20 @@ fn route(conn: &Arc<Connection>, reply: Reply) {
             lock(&PHONE_FIX_CHECKS).push((req, worktree, prompt));
             ask_window();
         }
+        Reply::AddressPullRequest {
+            req,
+            project,
+            branch,
+            prompt,
+        } => {
+            lock(&PHONE_PULL_REQUESTS).push(super::PhonePullRequest {
+                req,
+                project,
+                branch,
+                prompt,
+            });
+            ask_window();
+        }
         Reply::SendReview {
             req,
             worktree,
@@ -860,6 +881,8 @@ fn route(conn: &Arc<Connection>, reply: Reply) {
             WORKTREES_CHANGED.store(true, Ordering::Release);
             ask_window();
         }
+        // No hurry: the window's next tick reads the pull requests.
+        Reply::PhoneLooked { worktree } => lock(&PHONE_LOOKS).push(worktree),
         Reply::BrowserAction {
             req,
             worktree,

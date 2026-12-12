@@ -1,10 +1,12 @@
 // What a person presses or sets: buttons, a segmented track, a row of tabs,
 // a stat filter, toggles, choices, a meter, and a text field's well.
 
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
+  ScrollView,
+  type ScrollViewInstance,
   StyleSheet,
   Text,
   View,
@@ -13,13 +15,22 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
-import Animated, { Easing, Keyframe, ReduceMotion } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  Keyframe,
+  ReduceMotion,
+  interpolate,
+  interpolateColor,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
-import { font, size, t, tint } from '../../lib/theme';
+import { font, scaled, size, t, tint } from '../../lib/theme';
 import { PRESSED, surface } from './surface';
-import { Check } from '../icons';
-import { Dot } from './marks';
+import { Check, ChevronUp } from '../icons';
+import { Dot, Spinner } from './marks';
 import { shared } from './shared';
 
 /** One answer in a segmented track. */
@@ -112,25 +123,88 @@ export interface Tab<K extends string> {
   name?: string;
 }
 
+/** How far from the row's ends a tab is scrolled to, clear of the fade. */
+const TAB_FADE = 28;
+
 /**
  * A row of tabs over a hairline: each an icon, a word and a count, the chosen
  * one in the text's colour over a 2 pt underline in its tone. For a filter at
- * the top of a list, where a track's well would be one more box.
+ * the top of a list, or a screen's own tabs under its bar, where a track's
+ * well would be one more box. Tabs that outgrow the row scroll sideways, and
+ * it fades at whichever end has more past it; the chosen tab is scrolled into
+ * view, at once when the row first draws and gliding after.
  */
 export function Tabs<K extends string>({
   tabs,
   value,
   onChange,
+  label,
   style,
 }: {
   tabs: Tab<K>[];
   value: K;
   onChange: (key: K) => void;
+  /** What the row holds, for a screen reader: "Terminals in main". */
+  label?: string;
   style?: StyleProp<ViewStyle>;
 }) {
+  const scroller = useRef<ScrollViewInstance>(null);
+  // Where each tab sits in the scrolled row, and how much of the row shows.
+  const spans = useRef(new Map<K, { x: number; width: number }>());
+  const shown = useRef({ offset: 0, width: 0, content: 0 });
+  // The tab last scrolled to: each choice is brought into view once, so the
+  // row stays where a thumb left it while labels change under it.
+  const revealed = useRef<K | null>(null);
+  const [edges, setEdges] = useState({ start: false, end: false });
+
+  const measure = () => {
+    const { offset, width, content } = shown.current;
+    const start = offset > 1;
+    const end = offset + width < content - 1;
+    setEdges((was) => (was.start === start && was.end === end ? was : { start, end }));
+  };
+
+  const reveal = () => {
+    const span = spans.current.get(value);
+    const { offset, width } = shown.current;
+    if (!span || !width || revealed.current === value) return;
+    const animated = revealed.current !== null;
+    revealed.current = value;
+    const from = span.x - TAB_FADE;
+    const to = span.x + span.width + TAB_FADE - width;
+    if (offset > from) scroller.current?.scrollTo({ x: Math.max(0, from), animated });
+    else if (offset < to) scroller.current?.scrollTo({ x: to, animated });
+  };
+
+  // A choice made elsewhere — the screen switching terminals — is revealed
+  // here; one made before the tabs were laid out waits for their layout.
+  useEffect(reveal);
+
   return (
-    <View accessibilityRole="tablist" style={[styles.tabs, style]}>
-      <View style={styles.tabRow}>
+    <View accessibilityRole="tablist" accessibilityLabel={label} style={style}>
+      {/* Under the tabs, so the chosen one's underline lies over it. */}
+      <View style={styles.tabsRule} />
+      <ScrollView
+        ref={scroller}
+        horizontal
+        alwaysBounceHorizontal={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.tabRow}
+        scrollEventThrottle={32}
+        onScroll={(e) => {
+          shown.current.offset = e.nativeEvent.contentOffset.x;
+          measure();
+        }}
+        onLayout={(e) => {
+          shown.current.width = e.nativeEvent.layout.width;
+          measure();
+          reveal();
+        }}
+        onContentSizeChange={(width) => {
+          shown.current.content = width;
+          measure();
+        }}
+      >
         {tabs.map((tab) => {
           const on = tab.key === value;
           return (
@@ -140,6 +214,10 @@ export function Tabs<K extends string>({
               accessibilityLabel={tab.name}
               accessibilityState={{ selected: on }}
               onPress={() => onChange(tab.key)}
+              onLayout={(e) => {
+                spans.current.set(tab.key, { x: e.nativeEvent.layout.x, width: e.nativeEvent.layout.width });
+                if (on) reveal();
+              }}
               hitSlop={{ left: 9, right: 9 }}
               style={({ pressed }) => [
                 styles.tab,
@@ -159,7 +237,28 @@ export function Tabs<K extends string>({
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
+      {edges.start ? <TabsFade side="start" /> : null}
+      {edges.end ? <TabsFade side="end" /> : null}
+    </View>
+  );
+}
+
+/** A row of tabs' end, faded into the ground while there is more past it. It
+ * stops short of the hairline, which runs on to the edge. */
+function TabsFade({ side }: { side: 'start' | 'end' }) {
+  const id = `tabs-fade-${side}`;
+  return (
+    <View pointerEvents="none" style={[styles.tabsFade, side === 'start' ? { left: 0 } : { right: 0 }]}>
+      <Svg width="100%" height="100%">
+        <Defs>
+          <LinearGradient id={id} x1={side === 'start' ? 1 : 0} y1={0} x2={side === 'start' ? 0 : 1} y2={0}>
+            <Stop offset={0} stopColor={t.backdrop} stopOpacity={0} />
+            <Stop offset={1} stopColor={t.backdrop} stopOpacity={1} />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill={`url(#${id})`} />
+      </Svg>
     </View>
   );
 }
@@ -229,12 +328,15 @@ export function StatFilter<K extends string>({
 export function Pill({
   title,
   icon,
+  iconAfter,
   label,
   tone,
   onPress,
 }: {
   title: string;
   icon?: ReactNode;
+  /** The icon after the word, where it says where a tap goes: GitHub ↗. */
+  iconAfter?: boolean;
   label?: string;
   /** A signal's own action, in a row that carries it — Answer, on what
    * waits on you: 28 tall, on its colour at 18%, its word in it. */
@@ -250,11 +352,12 @@ export function Pill({
       style={({ pressed }) =>
         tone
           ? [styles.pillToned, { backgroundColor: tint(tone, pressed ? 0.28 : 0.18) }]
-          : [styles.pill, pressed && { opacity: PRESSED }]
+          : [styles.pill, iconAfter && styles.pillIconAfter, pressed && { opacity: PRESSED }]
       }
     >
-      {icon}
+      {iconAfter ? null : icon}
       <Text style={[styles.pillText, tone ? [styles.pillTextToned, { color: tone }] : null]}>{title}</Text>
+      {iconAfter ? icon : null}
     </Pressable>
   );
 }
@@ -262,8 +365,9 @@ export function Pill({
 /** Ink on a `warn` button. */
 export const ON_WARN = '#1b0f03';
 
-/** A button's mark landing over its words: a little pop. */
-const MARK_IN = new Keyframe({
+/** A button's mark landing over its words: a little pop. Shared with
+ * anything that lands a mark the way a button does. */
+export const MARK_IN = new Keyframe({
   0: { opacity: 0, transform: [{ scale: 0.4 }] },
   100: { opacity: 1, transform: [{ scale: 1 }], easing: Easing.bezier(0.34, 1.56, 0.64, 1) },
 })
@@ -278,6 +382,7 @@ export function Button({
   mark,
   disabled,
   capsule,
+  more,
   style,
 }: {
   title: string;
@@ -294,33 +399,14 @@ export function Button({
    * secondary one on the raised fill with its hairline, a danger one on its
    * colour at 14%. */
   capsule?: boolean;
+  /** A second press at the button's end, past a hairline: a chevron for the
+   * choices its own press skips. */
+  more?: { label: string; onPress: () => void };
   style?: StyleProp<ViewStyle>;
 }) {
   const marked = mark != null;
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled || marked}
-      style={({ pressed }) => [
-        styles.button,
-        kind === 'primary' && styles.primary,
-        kind === 'brand' && styles.brand,
-        kind === 'secondary' && styles.secondary,
-        kind === 'danger' && styles.danger,
-        kind === 'warn' && styles.warn,
-        capsule && styles.capsule,
-        capsule && kind === 'secondary' && surface.float,
-        capsule && kind === 'danger' && styles.capsuleDanger,
-        pressed &&
-          (kind === 'primary'
-            ? { backgroundColor: t.accentPressed }
-            : kind === 'brand'
-              ? { backgroundColor: '#9aeaa4' }
-              : { opacity: PRESSED }),
-        disabled && !marked && { opacity: 0.55 },
-        style,
-      ]}
-    >
+  const face = (
+    <>
       {marked && icon ? <View style={styles.unseen}>{icon}</View> : icon}
       <Text
         style={[
@@ -336,12 +422,109 @@ export function Button({
       >
         {title}
       </Text>
-      {marked ? (
-        <Animated.View entering={MARK_IN} pointerEvents="none" style={styles.buttonMark}>
-          {mark}
-        </Animated.View>
-      ) : null}
+    </>
+  );
+  const look = [
+    styles.button,
+    kind === 'primary' && styles.primary,
+    kind === 'brand' && styles.brand,
+    kind === 'secondary' && styles.secondary,
+    kind === 'danger' && styles.danger,
+    kind === 'warn' && styles.warn,
+    capsule && styles.capsule,
+    capsule && kind === 'secondary' && surface.float,
+    capsule && kind === 'danger' && styles.capsuleDanger,
+  ];
+  const pressedLook =
+    kind === 'primary' ? { backgroundColor: t.accentPressed } : kind === 'brand' ? { backgroundColor: '#9aeaa4' } : { opacity: PRESSED };
+  const dimmed = disabled && !marked && { opacity: 0.55 };
+  const marking = marked ? (
+    <Animated.View entering={MARK_IN} pointerEvents="none" style={styles.buttonMark}>
+      {mark}
+    </Animated.View>
+  ) : null;
+  // With a chevron, two presses side by side on the one fill. Nested in the
+  // button's own press, VoiceOver never reached the chevron.
+  if (more) {
+    return (
+      <View style={[...look, dimmed, styles.withMore, style]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={title}
+          onPress={onPress}
+          disabled={disabled || marked}
+          style={({ pressed }) => [styles.moreFace, pressed && pressedLook]}
+        >
+          {face}
+        </Pressable>
+        <View style={[styles.moreRule, { backgroundColor: kind === 'primary' ? tint(t.onAccent, 0.2) : t.border }]} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={more.label}
+          onPress={more.onPress}
+          disabled={disabled}
+          style={({ pressed }) => [styles.more, pressed && { opacity: PRESSED }]}
+        >
+          <ChevronUp size={16} color={kind === 'primary' ? t.onAccent : t.text} weight={2.4} />
+        </Pressable>
+        {marking}
+      </View>
+    );
+  }
+  return (
+    <Pressable onPress={onPress} disabled={disabled || marked} style={({ pressed }) => [...look, pressed && pressedLook, dimmed, style]}>
+      {face}
+      {marking}
     </Pressable>
+  );
+}
+
+/** What a primary button becomes while what it started runs, in its place
+ * and at its size: a capsule of its fill, a spinner and the words for what
+ * is happening. Once `done`, a toast on the float surface with a check,
+ * lifted off what it stands on, saying what happened. Not a control: it
+ * takes no presses, and a screen reader hears it change. */
+export function ProgressToast({ words, done }: { words: string; done: boolean }) {
+  // Rounding from the button's corners as it takes its place, and turning
+  // toast once done.
+  const round = useSharedValue(0);
+  const toast = useSharedValue(done ? 1 : 0);
+  useEffect(() => {
+    round.set(withTiming(1, { duration: 260, easing: Easing.out(Easing.cubic) }));
+  }, [round]);
+  useEffect(() => {
+    toast.set(done ? withTiming(1, { duration: 320, easing: Easing.bezier(0.2, 0.8, 0.2, 1) }) : 0);
+  }, [done, toast]);
+  const shape = useAnimatedStyle(() => {
+    const k = toast.get();
+    return {
+      borderRadius: interpolate(round.get(), [0, 1], [size.radius, size.control / 2]),
+      backgroundColor: interpolateColor(k, [0, 1], [t.accent, surface.float.backgroundColor]),
+      borderColor: interpolateColor(k, [0, 1], [t.accent, surface.float.borderColor]),
+      shadowOpacity: 0.55 * k,
+      transform: [{ translateY: -10 * k }],
+    };
+  });
+  const ink = useAnimatedStyle(() => ({ color: interpolateColor(toast.get(), [0, 1], [t.onAccent, t.text]) }));
+  return (
+    <Animated.View
+      accessible
+      accessibilityRole="text"
+      accessibilityLiveRegion="polite"
+      accessibilityLabel={words}
+      style={[styles.progressToast, shape]}
+    >
+      {done ? (
+        <Animated.View entering={MARK_IN}>
+          <Check size={16} color={t.running} />
+        </Animated.View>
+      ) : (
+        <Spinner size={16} color={t.onAccent} />
+      )}
+      <Animated.Text numberOfLines={1} style={[styles.progressToastText, ink]}>
+        {words}
+      </Animated.Text>
+    </Animated.View>
   );
 }
 
@@ -552,11 +735,11 @@ const styles = StyleSheet.create({
   },
   segmentTall: { height: size.control - 6 },
   segmentText: { fontFamily: font.proseMedium, fontSize: size.label, color: t.dim },
-  segmentCount: { fontFamily: font.chrome, fontSize: 11, color: t.faint },
+  segmentCount: { fontFamily: font.chrome, fontSize: scaled(11), color: t.faint },
   statsRow: { flexDirection: 'row', gap: 4 },
   stat: { flex: 1, minWidth: 0, gap: 3, paddingVertical: 7, paddingHorizontal: 9, borderRadius: size.radiusRow },
   statOn: { backgroundColor: t.selection },
-  statLabel: { fontFamily: font.prose, fontSize: 12, color: t.dim },
+  statLabel: { fontFamily: font.prose, fontSize: scaled(12), color: t.dim },
   statValue: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   statNum: { fontFamily: font.chromeMedium, fontSize: size.value, color: t.text },
   button: {
@@ -578,12 +761,13 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     ...surface.float,
   },
+  pillIconAfter: { paddingLeft: 12, paddingRight: 10 },
   pillText: { fontFamily: font.proseMedium, fontSize: size.detail, color: t.text },
   pillToned: { height: 28, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, borderRadius: 14 },
   pillTextToned: { fontFamily: font.proseSemibold },
-  // The tabs' hairline runs the screen's width; the tabs sit on it, in from
-  // its edges, their underlines over it.
-  tabs: { borderBottomWidth: 1, borderBottomColor: t.rule },
+  // The tabs' hairline runs the screen's width along their foot; the tabs sit
+  // on it, in from its edges, their underlines over its last point.
+  tabsRule: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 1, backgroundColor: t.rule },
   tabRow: { flexDirection: 'row', gap: 18, paddingHorizontal: 16 },
   tab: {
     height: 40,
@@ -591,11 +775,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     borderBottomWidth: 2,
-    marginBottom: -1,
   },
-  tabText: { fontFamily: font.chromeMedium, fontSize: size.body, color: t.faint },
+  tabsFade: { position: 'absolute', top: 0, bottom: 1, width: TAB_FADE },
+  // A long name gives way, so one tab never takes the row.
+  tabText: { maxWidth: 160, fontFamily: font.chromeMedium, fontSize: size.body, color: t.faint },
   tabTextOn: { fontFamily: font.chromeSemibold, color: t.text },
-  tabCount: { fontFamily: font.chromeMedium, fontSize: 12, color: t.faint, fontVariant: ['tabular-nums'] },
+  tabCount: { fontFamily: font.chromeMedium, fontSize: scaled(12), color: t.faint, fontVariant: ['tabular-nums'] },
   primary: { backgroundColor: t.accent },
   /** The one call to action on a screen that has nothing else yet: green, tall. */
   brand: {
@@ -609,7 +794,7 @@ const styles = StyleSheet.create({
     color: t.onBrand,
     fontFamily: Platform.select({ ios: 'System', default: 'sans-serif' }),
     fontWeight: '600',
-    fontSize: 16,
+    fontSize: scaled(16),
   },
   secondary: { ...surface.outline },
   danger: { borderWidth: 1, borderColor: tint(t.failed, 0.45) },
@@ -619,8 +804,38 @@ const styles = StyleSheet.create({
   // Ink on the quota's colour, in either theme: it is orange in both.
   warnText: { color: ON_WARN, fontFamily: font.proseSemibold },
   buttonText: { fontFamily: font.proseMedium, fontSize: size.body, color: t.text },
+  // A button's size and insets; its edge the float's once a toast, which
+  // sits on a shadow.
+  progressToast: {
+    height: size.control,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 12 },
+    shadowRadius: 14,
+  },
+  progressToastText: { flexShrink: 1, fontFamily: font.proseSemibold, fontSize: size.body },
   // Over the words it stands for, which keep the button its width.
   buttonMark: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+  // A button with a chevron at its end: the words centred in what is left.
+  withMore: { paddingHorizontal: 0, gap: 0 },
+  moreFace: {
+    flex: 1,
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingLeft: 16,
+    borderTopLeftRadius: size.radius,
+    borderBottomLeftRadius: size.radius,
+  },
+  moreRule: { width: 1, alignSelf: 'stretch', marginVertical: 10 },
+  more: { width: size.control, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   unseen: { opacity: 0 },
   iconButton: { width: 40, height: 40, borderRadius: size.radius, alignItems: 'center', justifyContent: 'center' },
   cluster: {

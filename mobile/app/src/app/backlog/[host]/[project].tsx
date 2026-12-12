@@ -18,7 +18,7 @@ import { Check, Chevron, ChevronDown, Plus, PriorityMark, Trash } from '../../..
 import { Bar, Button, Card, Heading, IconButton, Prose, Screen, Segmented, Tag, field, oneLine } from '../../../components/ui';
 import type { BacklogChange } from '../../../lib/connection';
 import { useHost, useHostState } from '../../../lib/hosts';
-import { font, size, t } from '../../../lib/theme';
+import { font, scaled, size, t } from '../../../lib/theme';
 import { PRESSED, surface } from '../../../components/ui/surface';
 import { sentence } from '../../../lib/text';
 
@@ -548,7 +548,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     color: t.text,
     fontFamily: font.prose,
-    fontSize: 15,
+    fontSize: scaled(15),
   },
   add: {
     width: size.control,
@@ -590,9 +590,9 @@ const styles = StyleSheet.create({
   openHead: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   openTitle: { fontFamily: font.proseMedium },
   close: { width: 40, height: size.control },
-  body: { height: undefined, minHeight: 120, paddingTop: 11, paddingBottom: 11, lineHeight: 20, textAlignVertical: 'top' },
+  body: { height: undefined, minHeight: 120, paddingTop: 11, paddingBottom: 11, lineHeight: scaled(20), textAlignVertical: 'top' },
   files: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  filesNote: { width: '100%', fontSize: size.detail, lineHeight: 17 },
+  filesNote: { width: '100%', fontSize: size.detail, lineHeight: scaled(17) },
   // A hairline between what the note says and what to do with it, and the
   // height of a button whichever of them are showing.
   footer: {

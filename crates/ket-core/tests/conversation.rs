@@ -526,10 +526,10 @@ fn a_trailing_partial_line_is_not_read_and_not_advanced_past() {
 }
 
 #[test]
-fn an_incremental_read_is_capped_rather_than_scanning_to_the_end() {
+fn a_cursor_far_behind_reads_the_recent_end_afresh() {
     // A phone's cursor can sit anywhere in a transcript that has since grown
-    // very large; one incremental call must not read the whole remaining
-    // span in one shot.
+    // very large. Caught up a chunk a poll, a long session replayed on the
+    // phone for minutes; it starts over at the recent end instead.
     let sandbox = Sandbox::new("conv-incremental-cap");
     let path = sandbox.path("t.jsonl");
     write(&path, &jsonl(&[user("first")]));
@@ -549,34 +549,16 @@ fn an_incremental_read_is_capped_rather_than_scanning_to_the_end() {
     write(&path, &contents);
 
     let second = read(&path, first.next).unwrap();
-    assert!(!second.fresh);
-    assert!(
-        (second.next as usize) < contents.len(),
-        "a single incremental read reached end of file"
-    );
-    assert!(
-        !second.turns.is_empty(),
-        "nothing was read within the cap at all"
-    );
-
-    // The rest keeps coming on a follow-up read with the returned cursor.
-    let mut seen = second.turns.len();
-    let mut cursor = second.next;
-    while (cursor as usize) < contents.len() {
-        let more = read(&path, cursor).unwrap();
-        assert!(!more.fresh);
-        seen += more.turns.len();
-        assert!(more.next > cursor, "the cursor must always move forward");
-        cursor = more.next;
-    }
-    assert_eq!(seen, rest.lines().count());
+    assert!(second.fresh);
+    assert_eq!(second.next as usize, contents.len());
+    assert!(!second.turns.is_empty());
 }
 
 #[test]
-fn a_record_bigger_than_the_incremental_cap_still_advances_the_cursor() {
-    // One JSONL line exceeding the whole incremental budget has no newline
-    // anywhere inside the capped window, so the ordinary "skip the partial
-    // line" rule would otherwise leave the cursor stuck here forever.
+fn a_record_bigger_than_a_first_read_still_advances_the_cursor() {
+    // One JSONL line exceeding the whole read window has no newline before
+    // its own end, so the ordinary "skip the partial line" rule must not
+    // leave the cursor stuck here forever.
     let sandbox = Sandbox::new("conv-incremental-giant-record");
     let path = sandbox.path("t.jsonl");
     write(&path, &jsonl(&[user("first")]));
@@ -589,12 +571,12 @@ fn a_record_bigger_than_the_incremental_cap_still_advances_the_cursor() {
     write(&path, &contents);
 
     let second = read(&path, first.next).unwrap();
-    assert!(!second.fresh);
-    assert!(second.turns.is_empty(), "no whole line fit in the cap");
+    assert!(second.fresh);
+    assert!(second.turns.is_empty(), "no whole line fit in the window");
     assert_eq!(
-        second.next,
-        first.next + 2 * 1024 * 1024,
-        "the cursor must advance past the examined fragment, not stay put"
+        second.next as usize,
+        contents.len(),
+        "the cursor must advance past the record, not stay put"
     );
 }
 

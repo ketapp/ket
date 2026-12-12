@@ -9,7 +9,7 @@ import { type Located, agentOf, colorOf, detail, promptKind } from '../lib/activ
 import type { HostConnection, PromptAnswer } from '../lib/connection';
 import { useHostState } from '../lib/hosts';
 import { confirmIdentity } from '../lib/lock';
-import { agentLabel, font, sessionColor, size, t } from '../lib/theme';
+import { agentLabel, font, scaled, sessionColor, size, t } from '../lib/theme';
 import { PRESSED, surface } from './ui/surface';
 
 /** One prompt waiting on you, as a ruled card: whose it is in the row at
@@ -272,9 +272,9 @@ const styles = StyleSheet.create({
   asksLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   asks: { flexShrink: 1, fontFamily: font.proseSemibold, fontSize: size.label, color: t.attention },
   well: { ...surface.well, borderRadius: size.radiusLg, paddingVertical: 11, paddingHorizontal: 12 },
-  code: { fontFamily: font.code, fontSize: 12.5, lineHeight: 18, color: t.text },
-  lead: { fontFamily: font.prose, fontSize: size.label, lineHeight: 19, color: t.dim },
-  question: { fontFamily: font.proseSemibold, fontSize: size.title, lineHeight: 21, color: t.text },
+  code: { fontFamily: font.code, fontSize: scaled(12.5), lineHeight: scaled(18), color: t.text },
+  lead: { fontFamily: font.prose, fontSize: size.label, lineHeight: scaled(19), color: t.dim },
+  question: { fontFamily: font.proseSemibold, fontSize: size.title, lineHeight: scaled(21), color: t.text },
   buttons: { flexDirection: 'row', gap: 8 },
   grow: { flex: 1 },
   // Allow once, a little wider than the answers beside it.
@@ -291,7 +291,7 @@ const styles = StyleSheet.create({
     backgroundColor: t.elevated,
   },
   optionText: { flex: 1, minWidth: 0, gap: 2 },
-  optionLabel: { fontFamily: font.proseMedium, fontSize: size.body, lineHeight: 18, color: t.text },
+  optionLabel: { fontFamily: font.proseMedium, fontSize: size.body, lineHeight: scaled(18), color: t.text },
   more: { fontFamily: font.prose, fontSize: size.label, color: t.dim, textAlign: 'center' },
-  why: { fontFamily: font.prose, fontSize: size.label, lineHeight: 19, color: t.failed },
+  why: { fontFamily: font.prose, fontSize: size.label, lineHeight: scaled(19), color: t.failed },
 });

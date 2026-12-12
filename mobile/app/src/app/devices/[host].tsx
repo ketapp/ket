@@ -20,7 +20,7 @@ import { dropConnection, type HostConnection } from '../../lib/connection';
 import { statusLine, useHost, useHostState } from '../../lib/hosts';
 import { stopPushing } from '../../lib/push';
 import { forgetHost } from '../../lib/store';
-import { font, size, t } from '../../lib/theme';
+import { font, scaled, size, t } from '../../lib/theme';
 import { surface } from '../../components/ui/surface';
 
 export default function Devices() {
@@ -350,13 +350,13 @@ const styles = StyleSheet.create({
   },
   statusBody: { flex: 1, minWidth: 0, gap: 12 },
   statusText: { gap: 3, paddingTop: 1 },
-  statusTitle: { fontFamily: font.proseSemibold, fontSize: size.title, lineHeight: 18, color: t.text },
-  statusDetail: { fontFamily: font.prose, fontSize: size.detail, lineHeight: 17, color: t.dim },
+  statusTitle: { fontFamily: font.proseSemibold, fontSize: size.title, lineHeight: scaled(18), color: t.text },
+  statusDetail: { fontFamily: font.prose, fontSize: size.detail, lineHeight: scaled(17), color: t.dim },
   facts: { flexDirection: 'row', gap: 6 },
   fact: { flex: 1, ...surface.well, borderRadius: size.radius, paddingHorizontal: 10, paddingVertical: 8 },
   lock: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   statusActions: { alignItems: 'flex-start', gap: 8 },
-  hint: { fontSize: size.detail, lineHeight: 17 },
+  hint: { fontSize: size.detail, lineHeight: scaled(17) },
   addressRow: { flexDirection: 'row', alignItems: 'center' },
   addressText: { flex: 1, minWidth: 0 },
   outcome: { fontFamily: font.chrome, fontSize: size.caption },
@@ -367,5 +367,5 @@ const styles = StyleSheet.create({
   wellActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 6, paddingTop: 2 },
   forget: { marginTop: 6, paddingHorizontal: 4, gap: 8 },
   wide: { alignSelf: 'stretch', alignItems: 'center' },
-  forgetNote: { fontSize: size.detail, lineHeight: 17, textAlign: 'center' },
+  forgetNote: { fontSize: size.detail, lineHeight: scaled(17), textAlign: 'center' },
 });

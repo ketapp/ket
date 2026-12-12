@@ -379,6 +379,43 @@ describe('Session', () => {
     await view.unmount();
   });
 
+  // The desktop's snippets, asked as the real connection answers: refused
+  // until it is up.
+  const snippetsWhenUp = (names: string[]) =>
+    jest.fn(async () => {
+      if (mockConn.status !== 'connected') throw new Error('not connected');
+      return names.map((name) => ({ name, body: `${name} body` }));
+    });
+
+  test('a chat opened while the connection is still dialling shows the snippets once it is up', async () => {
+    mockConn = connection(tree(), { status: 'connecting', snippets: snippetsWhenUp(['Ship']) });
+    const view = await render(<Session />);
+    expect(view.queryByLabelText('Send Ship')).toBeNull();
+    mockConn.status = 'connected';
+    await view.rerender(<Session />);
+    await waitFor(() => expect(view.getByLabelText('Send Ship')).toBeTruthy());
+    await view.unmount();
+  });
+
+  test('the snippets are asked again on a reconnect, not on every new snapshot', async () => {
+    mockConn = connection(tree(), { snippets: snippetsWhenUp(['Ship']) });
+    const view = await render(<Session />);
+    await waitFor(() => expect(view.getByLabelText('Send Ship')).toBeTruthy());
+    mockConn.snapshot = connection(tree({ name: 'Renamed' })).snapshot;
+    await view.rerender(<Session />);
+    expect(mockConn.snippets).toHaveBeenCalledTimes(1);
+    // Down and up again: the list as the Mac has it now.
+    mockConn.snippets = snippetsWhenUp(['Review']);
+    mockConn.status = 'offline';
+    await view.rerender(<Session />);
+    mockConn.status = 'connected';
+    await view.rerender(<Session />);
+    await waitFor(() => expect(view.getByLabelText('Send Review')).toBeTruthy());
+    expect(mockConn.snippets).toHaveBeenCalledTimes(1);
+    expect(view.queryByLabelText('Send Ship')).toBeNull();
+    await view.unmount();
+  });
+
   test.each([
     ['opencode:ollama/huihui_ai/qwen3-abliterated:30b-a3b-instruct-2507-q4_K_M', 'qwen'],
     ['ollama:huihui_ai/llama3.2:latest', 'llama3.2'],

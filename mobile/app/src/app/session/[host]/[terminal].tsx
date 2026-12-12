@@ -93,6 +93,7 @@ import {
 } from '../../../lib/attach';
 import { type Command, commandsFor, matching } from '../../../lib/commands';
 import { DesktopBusy, type HostConnection, type PromptAnswer, STARTING_FOR_MS } from '../../../lib/connection';
+import { copied } from '../../../lib/haptics';
 import { useHost, useHostState } from '../../../lib/hosts';
 import { carries, fits, grouped, join, type Pending, resumed, type Said, saidIn } from '../../../lib/chat';
 import { movedOff } from '../../../lib/claude-limits';
@@ -102,7 +103,7 @@ import { useDictation } from '../../../lib/dictation';
 import { draftFor, keepDraft } from '../../../lib/drafts';
 import { confirmIdentity } from '../../../lib/lock';
 import { Refused } from '../../../lib/refused';
-import { agentLabel, font, messagePlaceholder, size, t, tint } from '../../../lib/theme';
+import { agentLabel, font, messagePlaceholder, scaled, size, t, tint } from '../../../lib/theme';
 import { PRESSED, surface } from '../../../components/ui/surface';
 import { canDictate } from '../../../lib/voice';
 import { reasonOf, sentence } from '../../../lib/text';
@@ -117,7 +118,7 @@ const POLL_BUSY_MS = 700;
 const FROM_THE_START = 0n;
 
 /** The pause between a message and its Enter — see the terminal screen. */
-const ENTER_AFTER_MS = 80;
+const ENTER_AFTER_MS = 250;
 
 /** How long a sent message may go unseen — not in the conversation, not
  * waiting in the agent's queue — before it is shown as not delivered. */
@@ -725,9 +726,12 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
     }, [conn, terminalId, tooOld, keptKey, background]),
   );
 
-  // The desktop's saved snippets, once, as more chips over the composer.
+  // The desktop's saved snippets, as more chips over the composer: asked
+  // each time the connection comes up, since asked while it was still
+  // dialling they never came.
+  const connected = hostState?.status === 'connected';
   useEffect(() => {
-    if (!conn || tooOld) return;
+    if (!conn || tooOld || !connected) return;
     let stopped = false;
     void conn
       .snippets()
@@ -738,7 +742,7 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
     return () => {
       stopped = true;
     };
-  }, [conn, tooOld]);
+  }, [conn, tooOld, connected]);
 
   // The mic: see lib/dictation.ts. A message to a local agent keeps its
   // words on the phone too, or is refused.
@@ -915,6 +919,7 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
   // again for a poll that brought nothing new to it (see TurnView).
   const copy = useCallback((text: string) => {
     void Clipboard.setStringAsync(text);
+    copied();
     setNotice({ text: 'Copied', tone: 'copied' });
     setTimeout(() => setNotice((shown) => (shown.text === 'Copied' ? { text: '', tone: 'warn' } : shown)), 1500);
   }, [setNotice]);
@@ -1767,7 +1772,7 @@ const styles = StyleSheet.create({
   // Dictating: a white dot and what is listening, where a note would be.
   hearing: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: size.gutter + 4, paddingBottom: 8 },
   hearingDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: t.accent },
-  hearingText: { fontFamily: font.prose, fontSize: size.label, lineHeight: 18, color: t.dim },
+  hearingText: { fontFamily: font.prose, fontSize: size.label, lineHeight: scaled(18), color: t.dim },
   compacting: { marginHorizontal: size.gutter + 4, marginBottom: 10 },
   replies: { flexGrow: 0 },
   repliesInner: { paddingHorizontal: size.gutter, paddingBottom: 8, gap: 6 },
@@ -1784,7 +1789,7 @@ const styles = StyleSheet.create({
   },
   replyText: { fontFamily: font.proseMedium, fontSize: size.label, color: t.text },
   slash: { width: 30, paddingHorizontal: 0, justifyContent: 'center' },
-  slashText: { fontFamily: font.chromeMedium, fontSize: 14, color: t.dim },
+  slashText: { fontFamily: font.chromeMedium, fontSize: scaled(14), color: t.dim },
   snippet: { paddingLeft: 9 },
   // +, the field with the mic in it, and Send: everything else is a chip.
   composer: {
@@ -1810,8 +1815,8 @@ const styles = StyleSheet.create({
     paddingBottom: 11,
     color: t.text,
     fontFamily: font.prose,
-    fontSize: 15,
-    lineHeight: 21,
+    fontSize: scaled(15),
+    lineHeight: scaled(21),
     textAlignVertical: 'top',
   },
   // With no mic beside it, the words keep clear of the field's round end.

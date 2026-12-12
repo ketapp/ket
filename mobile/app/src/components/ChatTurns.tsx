@@ -15,7 +15,7 @@ import { Linked, Words } from './Markdown';
 import { AgentMark, Chevron } from './icons';
 import { StatusMark, type Tone } from './StatusMark';
 import { type Attachment, fileName, splitFiles } from '../lib/attach';
-import { font, size, t } from '../lib/theme';
+import { font, scaled, size, t } from '../lib/theme';
 
 /** A run of tool lines, shut under how many there are and which tools: the
  * agent's words read straight through, and what it ran is a tap away — or
@@ -183,7 +183,7 @@ const styles = StyleSheet.create({
   // A message of yours with photos or files: them, then its bubble.
   yours: { alignSelf: 'flex-end', maxWidth: '86%', alignItems: 'flex-end', gap: 4 },
   bubble,
-  youText: { fontFamily: font.prose, fontSize: size.body, lineHeight: 20, color: t.text },
+  youText: { fontFamily: font.prose, fontSize: size.body, lineHeight: scaled(20), color: t.text },
   agent: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
   // Centred on the first line of the words beside it — the body's 1pt top
   // padding plus a 21pt line — however many lines they run to.

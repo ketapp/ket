@@ -1,12 +1,18 @@
-//! Worktrees' pull requests and their checks: read from GitHub about once a
-//! minute, worn by each row's GitHub mark, passed on to phones through the
-//! host, and handed to a worktree's agent by Fix checks with agent.
+//! Worktrees' pull requests and their checks: read from GitHub, worn by each
+//! row's GitHub mark, passed on to phones through the host, and handed to a
+//! worktree's agent by Fix checks with agent.
 //!
 //! One `gh pr list` per project reads every pull request open in it, with
 //! its checks, and they are matched to the project's worktrees by branch —
 //! so one an agent opened with `gh pr create` is found as well as one ket
 //! opened. The `gh` calls are `ket_core::github`'s and run off the window's
 //! thread; what the agent is told is `ket_core::checks`'s.
+//!
+//! A project is read every minute while something about it is moving — a
+//! worktree's checks running, its worktree selected here, a phone looking at
+//! one — and every ten minutes once it has settled. Its recently closed pull
+//! requests and its repository's merge methods change seldom, and are kept
+//! between reads rather than asked for each time.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::mpsc;
@@ -14,16 +20,34 @@ use std::sync::mpsc;
 use gpui::{Context, WeakEntity};
 use ket_core::checks::checkout;
 use ket_core::event::{AgentState, Event, SessionOutcome};
-use ket_core::github::{self, PullRequestStatus};
+use ket_core::github::{self, CheckState, MergeMethods, PullRequestState, PullRequestStatus};
 use ket_core::id::{ProjectId, WorktreeId};
 use ket_core::workspace::Workspace;
 
 use crate::Shell;
 use crate::ui::toast::Tone;
 
-/// How long a project's pull requests are trusted before they are read
-/// again.
+/// How long a project's pull requests are trusted while something about
+/// them is moving: a worktree's checks still running, or someone looking at
+/// the project — its worktree selected here, or one open on a phone.
 const READ_EVERY_MS: u64 = 60 * 1000;
+
+/// How long they are trusted once everything has settled: nothing will
+/// change but what a person does on GitHub, and a look brings that in.
+const SETTLED_EVERY_MS: u64 = 10 * 60 * 1000;
+
+/// How long a project's recently closed pull requests are trusted. They
+/// change only when one closes, and one of a worktree's closing is read
+/// sooner: its pull request leaves the open ones.
+const CLOSED_EVERY_MS: u64 = 10 * 60 * 1000;
+
+/// How long a repository's merge methods are trusted: a setting, seldom
+/// changed.
+const METHODS_EVERY_MS: u64 = 60 * 60 * 1000;
+
+/// How long a phone's look at a worktree keeps its project read every
+/// minute.
+const LOOKED_FOR_MS: u64 = 5 * 60 * 1000;
 
 /// How long a project whose read failed waits to be tried again. Most such
 /// projects are not on GitHub at all, and fail the same way every time.
@@ -38,6 +62,34 @@ pub(crate) struct PullRequests {
     reading: HashSet<ProjectId>,
     /// Each worktree's open pull request, as last read.
     open: HashMap<WorktreeId, PullRequestStatus>,
+    /// What each project's reads keep between them, so a read asks GitHub
+    /// only for what can have changed.
+    kept: HashMap<ProjectId, Kept>,
+    /// Until when a phone's look keeps each project read every minute.
+    looked: HashMap<ProjectId, u64>,
+}
+
+/// What a project's last reads found that the next can reuse.
+#[derive(Default, Clone)]
+struct Kept {
+    /// When the last read that worked was.
+    read_at: u64,
+    /// Its recently closed pull requests, and those of its worktrees found
+    /// one branch at a time.
+    closed: Vec<PullRequestStatus>,
+    /// When `closed` was last read whole; zero for never.
+    closed_at: u64,
+    /// The merge methods its repository allows, once read.
+    methods: Option<MergeMethods>,
+    /// When `methods` was read.
+    methods_at: u64,
+}
+
+/// One read's result: the pull requests to match to the worktrees, and what
+/// to keep for the next read.
+struct Read {
+    listed: Vec<PullRequestStatus>,
+    kept: Kept,
 }
 
 impl PullRequests {
@@ -56,6 +108,47 @@ impl Shell {
         }
     }
 
+    /// Brings `project`'s next read to a minute after its last, from the
+    /// ten minutes a settled project waits. Only a project read before: one
+    /// that failed, most likely not on GitHub, keeps its own wait.
+    fn read_minutely(&mut self, project: &ProjectId) {
+        let Some(kept) = self.pull_requests.kept.get(project) else {
+            return;
+        };
+        let soon = kept.read_at.saturating_add(READ_EVERY_MS);
+        if let Some(due) = self.pull_requests.due_at.get_mut(project) {
+            *due = (*due).min(soon);
+        }
+    }
+
+    /// Whether `project`'s pull requests are worth reading every minute: a
+    /// worktree's checks are still running, or someone is looking — a phone
+    /// lately, or its worktree selected here.
+    fn pull_requests_moving(&self, project: &ProjectId) -> bool {
+        if self.pull_requests.looked.contains_key(project) {
+            return true;
+        }
+        let selected = self
+            .selected_id()
+            .and_then(|worktree| self.project_of_worktree(&worktree));
+        if selected.as_ref() == Some(project) {
+            return true;
+        }
+        let Some(node) = self.projects.iter().find(|node| &node.id == project) else {
+            return false;
+        };
+        node.worktrees
+            .iter()
+            .filter_map(|worktree| self.pull_requests.of(&worktree.id))
+            .any(|pr| {
+                matches!(pr.state, PullRequestState::Open)
+                    && pr
+                        .checks
+                        .iter()
+                        .any(|check| check.state == CheckState::Pending)
+            })
+    }
+
     /// The project `worktree` is in.
     pub(crate) fn project_of_worktree(&self, worktree: &WorktreeId) -> Option<ProjectId> {
         self.projects
@@ -68,6 +161,26 @@ impl Shell {
     /// project with no worktree of its own has none to read.
     pub(crate) fn refresh_pull_requests(&mut self, cx: &mut Context<Self>) {
         let now = ket_core::now_ms();
+        // Someone looking brings a settled project's read forward: a phone
+        // that opened one of its worktrees, or its worktree selected here.
+        for worktree in ket_core::host::take_phone_looks() {
+            let worktree = WorktreeId::from(worktree.as_str());
+            if let Some(project) = self.project_of_worktree(&worktree) {
+                self.pull_requests
+                    .looked
+                    .insert(project.clone(), now + LOOKED_FOR_MS);
+                self.read_minutely(&project);
+            }
+        }
+        self.pull_requests
+            .looked
+            .retain(|_, &mut until| now < until);
+        if let Some(project) = self
+            .selected_id()
+            .and_then(|worktree| self.project_of_worktree(&worktree))
+        {
+            self.read_minutely(&project);
+        }
         let due: Vec<ProjectId> = self
             .projects
             .iter()
@@ -88,6 +201,36 @@ impl Shell {
 
     fn read_pull_requests(&mut self, project: ProjectId, cx: &mut Context<Self>) {
         self.pull_requests.reading.insert(project.clone());
+        let now = ket_core::now_ms();
+        let kept = self
+            .pull_requests
+            .kept
+            .get(&project)
+            .cloned()
+            .unwrap_or_default();
+        let closed_due = now >= kept.closed_at.saturating_add(CLOSED_EVERY_MS);
+        let methods_due =
+            kept.methods.is_none() || now >= kept.methods_at.saturating_add(METHODS_EVERY_MS);
+        // The branches whose pull request was open at the last read: one
+        // gone from the open ones has closed, and the closed ones are read
+        // again to say how.
+        let were_open: Vec<String> = self
+            .projects
+            .iter()
+            .find(|node| node.id == project)
+            .map(|node| {
+                node.worktrees
+                    .iter()
+                    .filter(|worktree| {
+                        self.pull_requests
+                            .open
+                            .get(&worktree.id)
+                            .is_some_and(|pr| matches!(pr.state, PullRequestState::Open))
+                    })
+                    .map(|worktree| worktree.branch.to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
         let remembered: Vec<String> = self
             .projects
             .iter()
@@ -108,15 +251,47 @@ impl Shell {
             let project = project.clone();
             async move {
                 let at = checkout(&project)?;
-                let mut listed = github::open_pull_requests(&at)?;
+                let mut kept = kept;
+                if methods_due && let Ok(methods) = github::merge_methods(&at) {
+                    kept.methods = Some(methods);
+                    kept.methods_at = now;
+                }
+                let mut listed = github::pull_requests_open_now(&at)?;
+                let closed_one = were_open
+                    .iter()
+                    .any(|branch| !listed.iter().any(|pr| &pr.branch == branch));
+                // One that fails keeps what was kept, and is asked again at
+                // the next read.
+                if (closed_due || closed_one)
+                    && let Ok(closed) = github::pull_requests_closed(&at)
+                {
+                    kept.closed = closed;
+                    kept.closed_at = now;
+                }
+                // A worktree's pull request in neither list — open past the
+                // first hundred, or closed long ago — is asked after by its
+                // branch, and a closed one is kept, so it is asked once.
                 for branch in remembered {
-                    if !listed.iter().any(|pr| pr.branch == branch)
+                    let known = |pr: &PullRequestStatus| pr.branch == branch;
+                    if !listed.iter().any(known)
+                        && !kept.closed.iter().any(known)
                         && let Ok(Some(pr)) = github::pull_request_for_branch(&at, &branch)
                     {
-                        listed.push(pr);
+                        if matches!(pr.state, PullRequestState::Open) {
+                            listed.push(pr);
+                        } else {
+                            kept.closed.push(pr);
+                        }
                     }
                 }
-                Ok(listed)
+                listed.extend(kept.closed.iter().cloned());
+                if let Some(methods) = kept.methods {
+                    for pr in &mut listed {
+                        pr.merge_methods = methods;
+                    }
+                }
+                kept.read_at = now;
+                Ok(Read { listed, kept })
             }
         });
         cx.spawn(async move |shell: WeakEntity<Shell>, cx| {
@@ -137,17 +312,19 @@ impl Shell {
     fn take_pull_requests(
         &mut self,
         project: &ProjectId,
-        read: ket_core::Result<Vec<PullRequestStatus>>,
+        read: ket_core::Result<Read>,
         cx: &mut Context<Self>,
     ) {
         self.pull_requests.reading.remove(project);
         let now = ket_core::now_ms();
         let open = match read {
-            Ok(open) => {
+            Ok(Read { listed, kept }) => {
+                self.pull_requests.kept.insert(project.clone(), kept);
+                // Until its worktrees say otherwise, below.
                 self.pull_requests
                     .due_at
                     .insert(project.clone(), now + READ_EVERY_MS);
-                open
+                listed
             }
             Err(error) => {
                 // Debug, not a warning: a project that is not on GitHub
@@ -174,6 +351,14 @@ impl Shell {
                 None => self.pull_requests.open.remove(&worktree.id).is_some(),
             };
         }
+        let every = if self.pull_requests_moving(project) {
+            READ_EVERY_MS
+        } else {
+            SETTLED_EVERY_MS
+        };
+        self.pull_requests
+            .due_at
+            .insert(project.clone(), now + every);
         self.publish_pull_requests();
         if changed {
             cx.notify();

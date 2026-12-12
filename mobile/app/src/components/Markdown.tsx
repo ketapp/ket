@@ -8,14 +8,15 @@ import { Linking, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, Vie
 
 import { Check } from './icons';
 import { type Block, type Run, markdown } from '../lib/markdown';
-import { font, size, t } from '../lib/theme';
+import { font, scaled, size, t } from '../lib/theme';
 import { InlineCode } from './ui/rows';
 import { PRESSED, surface } from './ui/surface';
 
 /** An agent's words, read as markdown — see lib/markdown.ts: fenced code as
  * a block of its own, tables sideways, the rest as prose with its headings,
- * lists, quotes and emphasis drawn rather than shown as marks. */
-export function Words({ text, onCopy }: { text: string; onCopy: (text: string) => void }) {
+ * lists, quotes and emphasis drawn rather than shown as marks. `large` is a
+ * size up, for words a page leads with: a pull request's description. */
+export function Words({ text, onCopy, large }: { text: string; onCopy: (text: string) => void; large?: boolean }) {
   // Prose in a run of its own, so its lines keep their spacing; code and
   // tables between.
   const out: ReactNode[] = [];
@@ -23,9 +24,9 @@ export function Words({ text, onCopy }: { text: string; onCopy: (text: string) =
   const flush = () => {
     if (prose.length === 0) return;
     out.push(
-      <View key={out.length} style={styles.prose}>
+      <View key={out.length} style={[styles.prose, large && styles.proseLarge]}>
         {prose.map((block, n) => (
-          <Line key={n} block={block} />
+          <Line key={n} block={block} large={large} />
         ))}
       </View>,
     );
@@ -72,27 +73,43 @@ function Code({ code, onHold, onCopy }: { code: string; onHold: () => void; onCo
 
 /** A heading's size, by level: the body's for the fourth and below. */
 const HEADING = [
-  { fontSize: 18, lineHeight: 25 },
-  { fontSize: 16.5, lineHeight: 23 },
-  { fontSize: 15, lineHeight: 22 },
+  { fontSize: scaled(18), lineHeight: scaled(25) },
+  { fontSize: scaled(16.5), lineHeight: scaled(23) },
+  { fontSize: scaled(15), lineHeight: scaled(22) },
+];
+
+/** The same, a size up, over `large` words. */
+const HEADING_LARGE = [
+  { fontSize: scaled(20), lineHeight: scaled(27) },
+  { fontSize: scaled(18), lineHeight: scaled(25) },
+  { fontSize: scaled(16.5), lineHeight: scaled(24) },
 ];
 
 /** One block of prose, drawn; dim inside a quote. A list item hangs its
  * wrapped lines under its words, not its marker. */
-function Line({ block, dim }: { block: Block; dim?: boolean }) {
+function Line({ block, dim, large }: { block: Block; dim?: boolean; large?: boolean }) {
   const color = dim ? { color: t.dim } : null;
+  const body = large ? styles.largeText : styles.agentText;
   switch (block.kind) {
     case 'heading':
       return (
-        <Text style={[styles.agentText, styles.strong, HEADING[Math.min(block.level, 3) - 1], block.level <= 2 && styles.headingGap, color]}>
+        <Text
+          style={[
+            body,
+            styles.strong,
+            (large ? HEADING_LARGE : HEADING)[Math.min(block.level, 3) - 1],
+            block.level <= 2 && styles.headingGap,
+            color,
+          ]}
+        >
           <Runs runs={block.runs} />
         </Text>
       );
     case 'item':
       return (
         <View style={[styles.item, { paddingLeft: Math.min(block.depth, 4) * 16 }]}>
-          <Text style={[styles.agentText, styles.marker]}>{block.marker}</Text>
-          <Text style={[styles.agentText, styles.itemText, color]}>
+          <Text style={[body, styles.marker]}>{block.marker}</Text>
+          <Text style={[body, styles.itemText, color]}>
             <Runs runs={block.runs} />
           </Text>
         </View>
@@ -103,7 +120,7 @@ function Line({ block, dim }: { block: Block; dim?: boolean }) {
           <View style={[styles.box, block.done && styles.boxDone]}>
             {block.done ? <Check size={11} color={t.onAccent} weight={3} /> : null}
           </View>
-          <Text style={[styles.agentText, styles.itemText, (block.done || dim) && { color: t.dim }]}>
+          <Text style={[body, styles.itemText, (block.done || dim) && { color: t.dim }]}>
             <Runs runs={block.runs} />
           </Text>
         </View>
@@ -117,7 +134,7 @@ function Line({ block, dim }: { block: Block; dim?: boolean }) {
                 {inner.text}
               </Text>
             ) : (
-              <Line key={n} block={inner} dim />
+              <Line key={n} block={inner} dim large={large} />
             ),
           )}
         </View>
@@ -126,14 +143,14 @@ function Line({ block, dim }: { block: Block; dim?: boolean }) {
       return <View style={styles.rule} />;
     case 'para':
       return (
-        <Text style={[styles.agentText, color]}>
+        <Text style={[body, color]}>
           <Runs runs={block.runs} />
         </Text>
       );
     default:
       // A table in a quote, as its cells' words.
       return block.kind === 'table' ? (
-        <Text style={[styles.agentText, color]}>
+        <Text style={[body, color]}>
           {[block.head, ...block.rows].map((row) => row.map(plain).join(' · ')).join('\n')}
         </Text>
       ) : null;
@@ -277,12 +294,14 @@ function Table({ table, onHold }: { table: Extract<Block, { kind: 'table' }>; on
 }
 
 const styles = StyleSheet.create({
-  agentText: { fontFamily: font.prose, fontSize: size.body, lineHeight: 21, color: t.text },
+  agentText: { fontFamily: font.prose, fontSize: size.body, lineHeight: scaled(21), color: t.text },
+  largeText: { fontFamily: font.prose, fontSize: scaled(15.5), lineHeight: scaled(24), color: t.text },
   link: { color: t.attention, textDecorationLine: 'underline' },
   strong: { fontFamily: font.proseSemibold },
   emphasis: { fontStyle: 'italic' },
   struck: { textDecorationLine: 'line-through', color: t.dim },
   prose: { gap: 6 },
+  proseLarge: { gap: 9 },
   headingGap: { marginTop: 4 },
   item: { flexDirection: 'row', gap: 7 },
   marker: { minWidth: 12, color: t.dim },
@@ -311,7 +330,7 @@ const styles = StyleSheet.create({
     ...surface.chosen,
     justifyContent: 'center',
   },
-  codeCopyText: { fontFamily: font.proseMedium, fontSize: 11.5, color: t.dim },
+  codeCopyText: { fontFamily: font.proseMedium, fontSize: scaled(11.5), color: t.dim },
   inlineCode: { fontFamily: font.code, fontSize: size.label, color: t.text, backgroundColor: t.sunken },
   codeBlock: { ...surface.well, borderRadius: size.radius },
   table: { borderWidth: 1, borderColor: t.border, borderRadius: size.radius, overflow: 'hidden' },
@@ -324,7 +343,7 @@ const styles = StyleSheet.create({
   tableCell: { height: 34, justifyContent: 'center', paddingHorizontal: 10 },
   tableHead: { backgroundColor: t.sunken },
   tableRowRule: { borderTopWidth: 1, borderTopColor: t.rule },
-  tableText: { fontFamily: font.prose, fontSize: size.label, lineHeight: 18, color: t.text },
+  tableText: { fontFamily: font.prose, fontSize: size.label, lineHeight: scaled(18), color: t.text },
   codeBlockInner: { padding: 10 },
-  codeText: { fontFamily: font.code, fontSize: 12.5, lineHeight: 18, color: t.text },
+  codeText: { fontFamily: font.code, fontSize: scaled(12.5), lineHeight: scaled(18), color: t.text },
 });

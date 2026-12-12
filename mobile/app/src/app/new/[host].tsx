@@ -22,7 +22,7 @@ import { projectColor } from '../../lib/activity';
 import { useHost, useHostState } from '../../lib/hosts';
 import { showBeside, useSplit } from '../../lib/layout';
 import { getLastWork, saveLastWork } from '../../lib/store';
-import { agentLabel, font, size, t } from '../../lib/theme';
+import { agentLabel, font, scaled, size, t } from '../../lib/theme';
 import { PRESSED, surface } from '../../components/ui/surface';
 
 /** Which dropdown is open. */
@@ -480,7 +480,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   fieldOpen: { backgroundColor: t.selection, borderColor: t.dim },
-  fieldLabel: { fontFamily: font.prose, fontSize: 11.5, color: t.dim },
+  fieldLabel: { fontFamily: font.prose, fontSize: scaled(11.5), color: t.dim },
   fieldValue: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   fieldText: { flex: 1, minWidth: 0, fontFamily: font.proseMedium, fontSize: size.body, color: t.text },
   prompt: {
@@ -490,8 +490,8 @@ const styles = StyleSheet.create({
     padding: 12,
     color: t.text,
     fontFamily: font.prose,
-    fontSize: 15,
-    lineHeight: 22,
+    fontSize: scaled(15),
+    lineHeight: scaled(22),
     textAlignVertical: 'top',
   },
   note: { fontSize: size.detail },

@@ -130,7 +130,7 @@ describe('TerminalScreen', () => {
     const input = view.getByPlaceholderText('Message codex…');
     await fireEvent.changeText(input, 'hello');
     await fireEvent.press(view.getByLabelText('Send'));
-    await act(async () => { await jest.advanceTimersByTimeAsync(90); });
+    await act(async () => { await jest.advanceTimersByTimeAsync(260); });
     await waitFor(() => expect(mockConn.type).toHaveBeenCalledWith(7n, '\r'));
 
     // No badge to let go with: leaving the screen does.
@@ -223,7 +223,7 @@ describe('TerminalScreen', () => {
     await act(async () => grant(true));
     await waitFor(() => expect(mockConn.type).toHaveBeenCalledWith(7n, 'hi'));
     expect(mockConn.type).not.toHaveBeenCalledWith(7n, '\r');
-    await act(async () => { await jest.advanceTimersByTimeAsync(90); });
+    await act(async () => { await jest.advanceTimersByTimeAsync(260); });
     await waitFor(() => expect(mockConn.type).toHaveBeenLastCalledWith(7n, '\r'));
     await view.unmount();
   });
@@ -327,10 +327,10 @@ describe('TerminalScreen', () => {
     await view.unmount();
   });
 
-  test('puts the tabs in the bar, with the state on the agent’s mark', async () => {
+  test('puts the tabs under the bar, with the state on the agent’s mark', async () => {
     mockConn.snapshot.projects[0].worktrees[0].terminals[0].title = '⠋ Review changes';
     const view = await render(<TerminalScreen />);
-    // The tabs are the title; the agent's spinner frame is left off its name.
+    // The tabs name the terminals; the agent's spinner frame is left off its name.
     expect(view.getByLabelText('Terminals in Tree')).toBeTruthy();
     expect(view.getByLabelText('Review changes, busy').props.accessibilityState).toEqual({ selected: true });
     expect(view.getByLabelText('Shell').props.accessibilityState).toEqual({ selected: false });

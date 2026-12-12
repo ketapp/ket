@@ -867,6 +867,34 @@ impl Git {
         )
     }
 
+    /// Fetches `branch` alone from `remote`, into `<remote>/<branch>`, bounded
+    /// by [`FETCH_TIMEOUT`]: a pull request's branch, to check out.
+    pub fn fetch_branch(&self, remote: &str, branch: &str) -> Result<()> {
+        let refspec = format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}");
+        self.run_networked(
+            &["fetch", "--quiet", remote, &refspec],
+            &[],
+            FETCH_TIMEOUT,
+            &format!("fetch {remote} {branch}"),
+        )
+    }
+
+    /// Makes local `branch` track `upstream`: made there when no local branch
+    /// has that name, and left where it is when one does. An upstream that
+    /// branch already has is kept, so its pulls and pushes go where they went.
+    pub fn track(&self, branch: &str, upstream: &str) -> Result<()> {
+        if self.branch_exists(branch) {
+            let merge = format!("branch.{branch}.merge");
+            if run_in(&self.root, &["config", "--get", &merge]).is_err() {
+                let to = format!("--set-upstream-to={upstream}");
+                run_in(&self.root, &["branch", &to, branch])?;
+            }
+        } else {
+            run_in(&self.root, &["branch", "--track", branch, upstream])?;
+        }
+        Ok(())
+    }
+
     /// `git push -u <remote> <branch>`, bounded by [`PUSH_TIMEOUT`].
     ///
     /// `-u` so the branch tracks what it was pushed to: [`Git::worktree_add`]

@@ -1,0 +1,79 @@
+# Desk with the lights down: pure black, lit by one neon blue.
+#
+# Every ground is #000000, so cards are told apart by their hairlines and
+# floats sit a step up. Text and every status ink are turned down from
+# Desk's, which leaves the blue the brightest thing on screen: it is the
+# accent, with black ink on it, the `marker`, the focus ring and the hunk
+# headers. "Waiting on you" goes teal so it never reads as the accent.
+# Green is still progress, red still broken.
+
+label = "Void"
+appearance = "dark"
+backdrop = "#000000"
+surface = "#000000"
+panel = "#000000"
+elevated = "#0d0e10"
+sunken = "#08090a"
+hover = "#0b0c0e"
+selection = "#0f1a33"
+border = "#1f2227"
+rule = "#121417"
+marker = "#3d7bff"
+accent = "#3d7bff"
+accent_hover = "#6a9aff"
+on_accent = "#000000"
+focus_ring = "#3d7bff"
+
+[text]
+primary = "#c9ced5"
+dim = "#7d858f"
+
+[diff]
+added = "#17a85c"
+removed = "#dc3f53"
+modified = "#c99a1e"
+context = "#7d858f"
+hunk_header = "#3d7bff"
+
+[status]
+running = "#17a85c"
+attention = "#1d9fb5"
+failed = "#d23a4e"
+merging = "#8466d6"
+unread = "#c9508a"
+
+[quota]
+warm = "#c9ad2b"
+hot = "#c8702a"
+critical = "#cc4436"
+
+[terminal]
+foreground = "#c4c9d0"
+background = "#000000"
+cursor = "#3d7bff"
+
+[terminal.ansi]
+black = "#16181b"
+red = "#d23a4e"
+green = "#17a85c"
+yellow = "#c99a1e"
+blue = "#3d7bff"
+magenta = "#9a6fd6"
+cyan = "#1d9fb5"
+white = "#a9afb8"
+bright_black = "#4a5058"
+bright_red = "#e06a7a"
+bright_green = "#4cc485"
+bright_yellow = "#dcb94a"
+bright_blue = "#7aa2ff"
+bright_magenta = "#b597e6"
+bright_cyan = "#56bccc"
+bright_white = "#d8dce1"
+
+[syntax]
+keyword = "#7896d6"
+string = "#3fae74"
+comment = "#50565e"
+number = "#c99a1e"
+kind = "#c99a1e"
+punctuation = "#7d858f"

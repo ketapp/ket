@@ -7,19 +7,23 @@
 // the lines between; Comment writes what should change. Each comment joins
 // the worktree's review (lib/review.ts) as a card under its last line, and
 // Send to agent hands the whole review to the agent as one message. An older
-// desktop's diff is only for looking.
+// desktop's diff is only for looking, as is a pull request's file opened by
+// project and number (1.44): GitHub's diff, which no agent here is working
+// on.
 
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FlatList, Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
 import { KeyboardAvoidingView, useKeyboardState } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { type Code, DiffLine, type Line, parseDiff } from '../../../components/DiffLines';
 import { MicButton } from '../../../components/Mic';
 import { Bar, Button, Card, Prose, Screen } from '../../../components/ui';
 import { everyWorktree } from '../../../lib/activity';
 import { useDictation } from '../../../lib/dictation';
 import { useHost, useHostState } from '../../../lib/hosts';
+import { pullRequestFiles } from '../../../lib/pull-request-diff';
 import {
   type Anchor,
   type ReviewComment,
@@ -32,25 +36,12 @@ import {
   sendReview,
   useReview,
 } from '../../../lib/review';
-import { font, size, t, tint } from '../../../lib/theme';
+import { font, scaled, size, t, tint } from '../../../lib/theme';
 import { surface } from '../../../components/ui/surface';
 import { canDictate } from '../../../lib/voice';
 
 /** Most lines drawn; a longer diff is cut here with a note. */
 const MOST_LINES = 3000;
-
-/** A line of code: as the diff has it, as it is drawn, its number in the old
- * file and the new — a line added has no old one, a line taken out no new
- * one — and which hunk it is in. */
-type Code = {
-  kind: 'add' | 'remove' | 'same';
-  text: string;
-  shown: string;
-  old: number | null;
-  now: number | null;
-  hunk: number;
-};
-type Line = Code | { kind: 'hunk'; text: string; hunk: number };
 
 /** What the list draws: a line of the diff, or a comment's card under one. */
 type Item = { line: Line; at: number } | { card: ReviewComment };
@@ -59,8 +50,22 @@ type Item = { line: Line; at: number } | { card: ReviewComment };
 type Pick = { from: number; to: number };
 
 export default function DiffScreen() {
-  const { host: hostId, worktree: raw, path } = useLocalSearchParams<{ host: string; worktree: string; path: string }>();
-  const id = decodeURIComponent(raw);
+  const params = useLocalSearchParams<{
+    host: string;
+    worktree?: string;
+    project?: string;
+    number?: string;
+    // Another of the project's owner's repositories, when it is not its own.
+    repo?: string;
+    path: string;
+    line?: string;
+  }>();
+  const { host: hostId, path, line } = params;
+  const id = params.worktree ? decodeURIComponent(params.worktree) : '';
+  // A pull request's file, by project and number: GitHub's diff of it.
+  const project = !id && params.project ? decodeURIComponent(params.project) : '';
+  const number = project && params.number ? params.number : '';
+  const repo = project ? (params.repo ?? '') : '';
   const conn = useHost(hostId);
   const hostState = useHostState(conn);
   const insets = useSafeAreaInsets();
@@ -80,7 +85,30 @@ export default function DiffScreen() {
   const follow = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!conn || !path) return;
+    if (!conn || !path || !number) return;
+    let stopped = false;
+    pullRequestFiles(conn, project, BigInt(number), repo)
+      .then((read) => {
+        if (stopped) return;
+        const part = read.parts.get(path);
+        if (part === undefined) {
+          setError(read.cut ? 'This file is past where the diff was cut. It is on GitHub.' : 'This file is not in the pull request.');
+          return;
+        }
+        const parsed = parseDiff(part);
+        setLines(parsed.slice(0, MOST_LINES));
+        setCut(parsed.length > MOST_LINES);
+      })
+      .catch((e: unknown) => {
+        if (!stopped) setError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [conn, project, number, repo, path]);
+
+  useEffect(() => {
+    if (!conn || !path || number) return;
     let stopped = false;
     conn
       .diff(id, path)
@@ -90,7 +118,7 @@ export default function DiffScreen() {
           setError(reply.error);
           return;
         }
-        const parsed = parse(reply.text);
+        const parsed = parseDiff(reply.text);
         setLines(parsed.slice(0, MOST_LINES));
         setCut(reply.truncated || parsed.length > MOST_LINES);
       })
@@ -100,10 +128,10 @@ export default function DiffScreen() {
     return () => {
       stopped = true;
     };
-  }, [conn, id, path]);
+  }, [conn, id, path, number]);
 
   // A desktop from before 1.14 cannot be sent a review.
-  const canReview = hostState !== null && hostState.hostMinor >= 14;
+  const canReview = !number && hostState !== null && hostState.hostMinor >= 14;
   const editing = composing?.editing ?? null;
 
   // Each comment on this file under the line it ends on, while the diff
@@ -127,6 +155,18 @@ export default function DiffScreen() {
     });
     return { items, rowOf };
   }, [lines, comments, path, editing]);
+
+  // Come to from a pull request's thread: the line it is on, brought into
+  // view once, when the diff is drawn.
+  const sought = useRef(false);
+  useEffect(() => {
+    if (sought.current || !line || !lines) return;
+    const at = lines.findIndex((code) => code.kind !== 'hunk' && code.now === Number(line));
+    if (at < 0) return;
+    sought.current = true;
+    const row = rowOf[at];
+    requestAnimationFrame(() => list.current?.scrollToIndex({ index: row, viewPosition: 0.3, animated: false }));
+  }, [line, lines, rowOf]);
 
   const low = pick ? Math.min(pick.from, pick.to) : -1;
   const high = pick ? Math.max(pick.from, pick.to) : -1;
@@ -278,7 +318,7 @@ export default function DiffScreen() {
                   onDelete={() => review.remove(hostId, id, [item.card.id])}
                 />
               ) : (
-                <LineView
+                <DiffLine
                   line={item.line}
                   picked={item.at >= low && item.at <= high}
                   onPress={canReview ? () => tap(item.at) : undefined}
@@ -317,33 +357,6 @@ export default function DiffScreen() {
         ) : null}
       </KeyboardAvoidingView>
     </Screen>
-  );
-}
-
-function LineView({ line, picked, onPress }: { line: Line; picked: boolean; onPress?: () => void }) {
-  if (line.kind === 'hunk') {
-    return (
-      <View style={styles.hunk}>
-        <Text style={styles.hunkText} numberOfLines={1}>
-          {line.text}
-        </Text>
-      </View>
-    );
-  }
-  const color = line.kind === 'add' ? t.added : line.kind === 'remove' ? t.removed : undefined;
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={!onPress}
-      accessibilityState={onPress ? { selected: picked } : undefined}
-      style={[styles.line, color ? { backgroundColor: tint(color, 0.1) } : null, picked && styles.picked]}
-    >
-      <Text style={[styles.number, color ? { color } : null]}>{line.now ?? line.old}</Text>
-      <Text style={[styles.sign, color ? { color } : null]}>
-        {line.kind === 'add' ? '+' : line.kind === 'remove' ? '−' : ' '}
-      </Text>
-      <Text style={styles.text}>{line.shown || ' '}</Text>
-    </Pressable>
   );
 }
 
@@ -483,62 +496,11 @@ function anchored(lines: Line[], anchor: Anchor): number {
   );
 }
 
-/** A unified diff as lines to draw: the file's headers dropped, each hunk
- * marked where it starts, each line numbered in the old file and the new. */
-function parse(diff: string): Line[] {
-  const lines: Line[] = [];
-  let old = 0;
-  let now = 0;
-  let hunks = 0;
-  let inHunk = false;
-  for (const raw of diff.split('\n')) {
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)$/.exec(raw);
-    if (hunk) {
-      old = Number(hunk[1]);
-      now = Number(hunk[2]);
-      hunks += 1;
-      inHunk = true;
-      lines.push({ kind: 'hunk', text: hunk[3] ? `Line ${now} · ${hunk[3]}` : `Line ${now}`, hunk: hunks });
-      continue;
-    }
-    if (!inHunk || raw.startsWith('\\')) continue;
-    if (raw.startsWith('diff --git')) {
-      inHunk = false;
-      continue;
-    }
-    const text = raw.slice(1);
-    const shown = text.replace(/\t/g, '  ');
-    if (raw.startsWith('+')) lines.push({ kind: 'add', text, shown, old: null, now: now++, hunk: hunks });
-    else if (raw.startsWith('-')) lines.push({ kind: 'remove', text, shown, old: old++, now: null, hunk: hunks });
-    else if (raw.startsWith(' ')) lines.push({ kind: 'same', text, shown, old: old++, now: now++, hunk: hunks });
-  }
-  return lines;
-}
-
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   grow: { flex: 1 },
   page: { paddingBottom: 24 },
   message: { paddingHorizontal: size.gutter + 4, paddingVertical: 16 },
-  hunk: {
-    marginTop: 10,
-    paddingHorizontal: size.gutter + 4,
-    paddingVertical: 6,
-    ...surface.well,
-  },
-  hunkText: { fontFamily: font.chrome, fontSize: size.caption, color: t.dim },
-  line: { flexDirection: 'row', paddingHorizontal: 6 },
-  picked: { backgroundColor: t.selection },
-  number: {
-    width: 36,
-    textAlign: 'right',
-    fontFamily: font.code,
-    fontSize: 11,
-    lineHeight: 18,
-    color: t.faint,
-  },
-  sign: { width: 16, textAlign: 'center', fontFamily: font.code, fontSize: 12, lineHeight: 18, color: t.faint },
-  text: { flex: 1, minWidth: 0, fontFamily: font.code, fontSize: 12, lineHeight: 18, color: t.text },
   // A comment under its lines: a note beside the code, in from its numbers.
   card: {
     marginVertical: 6,
@@ -552,7 +514,7 @@ const styles = StyleSheet.create({
   cardHead: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32 },
   cardHeading: { fontFamily: font.proseMedium, fontSize: size.detail, color: t.dim },
   cardButton: { height: 32, paddingHorizontal: 10 },
-  cardText: { fontFamily: font.prose, fontSize: size.body, lineHeight: 20, color: t.text },
+  cardText: { fontFamily: font.prose, fontSize: size.body, lineHeight: scaled(20), color: t.text },
   panel: { marginHorizontal: size.gutter, marginTop: 6, padding: 8, gap: 6 },
   said: { paddingHorizontal: 6, paddingTop: 2 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -578,8 +540,8 @@ const styles = StyleSheet.create({
     paddingBottom: 11,
     color: t.text,
     fontFamily: font.prose,
-    fontSize: 15,
-    lineHeight: 21,
+    fontSize: scaled(15),
+    lineHeight: scaled(21),
     textAlignVertical: 'top',
   },
   // With no mic beside it, the words keep clear of the field's round end.

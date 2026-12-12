@@ -40,6 +40,9 @@ pub struct Checkout {
     pub root: PathBuf,
     /// The GitHub login to act as.
     pub account: Option<String>,
+    /// Another repository than the checkout's own, `owner/name`, that `gh`
+    /// is pointed at: one of the same owner's that no project has.
+    pub repo: Option<String>,
     /// The `gh` to run, when it is not the one on the login shell's PATH.
     ///
     /// A test's seam, and nothing else's: `gh` is found on the login shell's
@@ -55,8 +58,16 @@ impl Checkout {
         Self {
             root: root.into(),
             account,
+            repo: None,
             program: None,
         }
+    }
+
+    /// The same checkout pointed at `repo`, `owner/name`, rather than its
+    /// own; its own again for `None`.
+    pub fn in_repo(mut self, repo: Option<String>) -> Self {
+        self.repo = repo;
+        self
     }
 
     /// Where its `gh` is.
@@ -528,6 +539,23 @@ pub fn open_pull_requests(at: &Checkout) -> Result<Vec<PullRequestStatus>> {
     Ok(prs)
 }
 
+/// The open half of [`open_pull_requests`], for a reader that keeps the
+/// rest: the pull requests open now, with their checks and unresolved
+/// comments. Two GitHub requests.
+pub fn pull_requests_open_now(at: &Checkout) -> Result<Vec<PullRequestStatus>> {
+    let mut prs = list_pull_requests(at, "open")?;
+    fill_unresolved_comments(at, &mut prs);
+    Ok(prs)
+}
+
+/// The closed half of [`open_pull_requests`]: recently closed or merged
+/// pull requests, which change only when one closes, so a reader keeps them
+/// and asks again now and then. One GitHub request; a closed pull request's
+/// comments are not counted.
+pub fn pull_requests_closed(at: &Checkout) -> Result<Vec<PullRequestStatus>> {
+    list_pull_requests(at, "closed")
+}
+
 /// The pull request whose head is `head`, in any state — so a closed one
 /// is still found. `None` when there is none.
 pub fn pull_request_for_branch(at: &Checkout, head: &str) -> Result<Option<PullRequestStatus>> {
@@ -751,16 +779,15 @@ fn read_unresolved_comment_counts(out: &str) -> Result<std::collections::HashMap
 
 /// Merge methods the repository `at` is a checkout of allows.
 pub fn merge_methods(at: &Checkout) -> Result<MergeMethods> {
-    let out = run(
-        at,
-        &[
-            "repo",
-            "view",
-            "--json",
-            "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed",
-        ],
-        None,
-    )?;
+    // `gh repo view` reads the checkout's own unless named: it does not
+    // follow `GH_REPO`.
+    let mut args = vec!["repo", "view"];
+    args.extend(at.repo.as_deref());
+    args.extend([
+        "--json",
+        "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed",
+    ]);
+    let out = run(at, &args, None)?;
     read_merge_methods(&out)
 }
 
@@ -816,6 +843,20 @@ pub fn reopen_pull_request(at: &Checkout, number: u64) -> Result<()> {
     run(at, &["pr", "reopen", &number.to_string()], None).map(|_| ())
 }
 
+/// Posts a review of pull request `number`: `body`, as a comment on the
+/// whole of it, approving it or asking for changes, by `verdict`.
+pub fn review_pull_request(at: &Checkout, number: u64, verdict: Verdict, body: &str) -> Result<()> {
+    let flag = match verdict {
+        Verdict::Commented => "--comment",
+        Verdict::Approved => "--approve",
+        Verdict::ChangesRequested => "--request-changes",
+        Verdict::Dismissed => return Err(failed("a review can't be posted dismissed".to_owned())),
+    };
+    let number = number.to_string();
+    let args = ["pr", "review", &number, flag, "--body-file", "-"];
+    run(at, &args, Some(body)).map(|_| ())
+}
+
 /// Unresolved review comments on pull request `number`, line comments
 /// included, with who wrote each.
 pub fn unresolved_review_comments(at: &Checkout, number: u64) -> Result<Vec<ReviewComment>> {
@@ -836,7 +877,7 @@ pub fn unresolved_review_comments(at: &Checkout, number: u64) -> Result<Vec<Revi
             "-F",
             &format!("name={name}"),
             "-F",
-            &format!("number:int={number}"),
+            &format!("number={number}"),
         ],
         None,
     )?;
@@ -1056,24 +1097,12 @@ fn read_pull_request_statuses(out: &str) -> Result<Vec<PullRequestStatus>> {
                 .into_iter()
                 .filter_map(|rolled| match rolled {
                     Rolled::CheckRun(run) => Some(Check {
-                        state: match (run.status.as_str(), run.conclusion.as_str()) {
-                            ("COMPLETED", "SUCCESS" | "NEUTRAL") => CheckState::Passed,
-                            (
-                                "COMPLETED",
-                                "FAILURE" | "TIMED_OUT" | "STARTUP_FAILURE" | "ACTION_REQUIRED",
-                            ) => CheckState::Failed,
-                            ("COMPLETED", _) => CheckState::Skipped,
-                            _ => CheckState::Pending,
-                        },
+                        state: check_run_state(&run.status, &run.conclusion),
                         name: run.name,
                         url: run.details_url,
                     }),
                     Rolled::StatusContext(status) => Some(Check {
-                        state: match status.state.as_str() {
-                            "SUCCESS" => CheckState::Passed,
-                            "FAILURE" | "ERROR" => CheckState::Failed,
-                            _ => CheckState::Pending,
-                        },
+                        state: status_context_state(&status.state),
                         name: status.context,
                         url: status.target_url,
                     }),
@@ -1082,6 +1111,27 @@ fn read_pull_request_statuses(out: &str) -> Result<Vec<PullRequestStatus>> {
                 .collect(),
         })
         .collect())
+}
+
+/// How a check run stands, from GitHub's `status` and `conclusion`.
+fn check_run_state(status: &str, conclusion: &str) -> CheckState {
+    match (status, conclusion) {
+        ("COMPLETED", "SUCCESS" | "NEUTRAL") => CheckState::Passed,
+        ("COMPLETED", "FAILURE" | "TIMED_OUT" | "STARTUP_FAILURE" | "ACTION_REQUIRED") => {
+            CheckState::Failed
+        }
+        ("COMPLETED", _) => CheckState::Skipped,
+        _ => CheckState::Pending,
+    }
+}
+
+/// How a commit status another service posted stands, from its `state`.
+fn status_context_state(state: &str) -> CheckState {
+    match state {
+        "SUCCESS" => CheckState::Passed,
+        "FAILURE" | "ERROR" => CheckState::Failed,
+        _ => CheckState::Pending,
+    }
 }
 
 /// What `check`'s failed steps printed, when it is a GitHub Actions job —
@@ -1379,6 +1429,9 @@ pub fn sign_out(login: &str) -> Result<()> {
 /// `gh` resolves it from the remotes — read as `at`'s account, so one that
 /// account cannot see is an error here rather than at the first issue.
 pub fn repository(at: &Checkout) -> Result<String> {
+    if let Some(repo) = &at.repo {
+        return Ok(repo.clone());
+    }
     let name = run(
         at,
         &[
@@ -1390,21 +1443,7 @@ pub fn repository(at: &Checkout) -> Result<String> {
             ".nameWithOwner",
         ],
         None,
-    )
-    .map_err(|e| match e {
-        KetError::Conflict(why) => match unseen_repository(&why) {
-            Some(name) => failed(format!(
-                "{} can't find `{name}` on GitHub. If it's private, pick an account that \
-                 can see it.",
-                at.account.as_deref().map_or_else(
-                    || "The default account".to_owned(),
-                    |login| format!("@{login}")
-                )
-            )),
-            None => failed(why),
-        },
-        e => e,
-    })?;
+    )?;
     Ok(name.trim().to_owned())
 }
 
@@ -1601,24 +1640,36 @@ impl Login {
 fn run(at: &Checkout, args: &[&str], input: Option<&str>) -> Result<String> {
     let gh = at.gh()?;
     let token = token_for(at)?;
-    let env: Vec<(&str, &str)> = token
+    let mut env: Vec<(&str, &str)> = token
         .as_deref()
         .map(|token| vec![("GH_TOKEN", token)])
         .unwrap_or_default();
+    if let Some(repo) = &at.repo {
+        env.push(("GH_REPO", repo));
+    }
     run_program(&gh, args, &at.root, input, TIMEOUT, &env).map_err(|e| match e {
         // Ahead of the sign-in arm: with remotes on another host, `gh` says
         // to run `gh auth login` too, meaning to add that host.
         KetError::Conflict(why)
             if why.contains("no git remotes found") || why.contains("none of the git remotes") =>
         {
-            failed(
-                "This project has no remote on GitHub, so there is no repository to use."
-                    .to_owned(),
-            )
+            failed(NOT_ON_GITHUB.to_owned())
         }
         KetError::Conflict(why) if why.contains("gh auth login") => failed(
             "ket is not signed in to GitHub. Sign in in Settings \u{2192} GitHub.".to_owned(),
         ),
+        // A repository the account can't see says which account, and where
+        // to sign in one that can: GitHub's own words name neither.
+        KetError::Conflict(why) => match unseen_repository(&why) {
+            Some(name) => failed(format!(
+                "{} can't see {name}. Sign in one that can in Settings \u{2192} GitHub.",
+                at.account.as_deref().map_or_else(
+                    || "The default account".to_owned(),
+                    |login| format!("@{login}")
+                )
+            )),
+            None => KetError::Conflict(why),
+        },
         e => e,
     })
 }
@@ -1764,6 +1815,21 @@ fn gh() -> Result<PathBuf> {
 fn failed(why: String) -> KetError {
     KetError::Conflict(why)
 }
+
+/// What a read says of a project with no remote on GitHub: nothing wrong,
+/// and nothing to read.
+pub const NOT_ON_GITHUB: &str =
+    "This project has no remote on GitHub, so there is no repository to use.";
+
+mod list;
+pub use list::{
+    CLOSED_DAYS, ListedPullRequest, listed_pull_requests, merge_methods_kept, pull_request_diff,
+    repositories_with_pull_requests, repository_kept, repository_known, viewer_login,
+};
+mod page;
+pub use page::{
+    PullRequestPage, Remark, ReviewSaid, Thread, TimedCheck, Verdict, pull_request_page,
+};
 
 #[cfg(test)]
 mod tests;

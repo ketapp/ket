@@ -6,7 +6,7 @@ import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'rea
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { type Attachment, bytesLabel } from '../lib/attach';
-import { font, size, t, tint } from '../lib/theme';
+import { font, scaled, size, t, tint } from '../lib/theme';
 import { Spinner } from './ui/marks';
 import { PRESSED, surface } from './ui/surface';
 import type { MenuItem, MenuSection } from './FloatMenu';
@@ -193,8 +193,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   tileText: { gap: 1, minWidth: 0 },
-  tileName: { fontFamily: font.proseMedium, fontSize: size.detail, lineHeight: 16, color: t.text },
-  tileSize: { fontFamily: font.chrome, fontSize: size.caption, lineHeight: 14, color: t.dim },
+  tileName: { fontFamily: font.proseMedium, fontSize: size.detail, lineHeight: scaled(16), color: t.text },
+  tileSize: { fontFamily: font.chrome, fontSize: size.caption, lineHeight: scaled(14), color: t.dim },
   remove: {
     position: 'absolute',
     top: -6,

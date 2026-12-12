@@ -29,16 +29,18 @@ import { COMPOSER_GAP, composerRest } from '../../../components/Composer';
 import { CommandMenu } from '../../../components/Commands';
 import { TerminalView, type TerminalHandle } from '../../../components/TerminalView';
 import { AgentMark, Keyboard, Send, TerminalGlyph } from '../../../components/icons';
-import { Bar, Card, Dot, Marked, Prose, Screen, Segmented, TabStrip, oneLine } from '../../../components/ui';
+import { Bar, Card, Dot, Marked, Prose, Screen, Segmented, Tabs, oneLine } from '../../../components/ui';
 import { agentTerminal, everyWorktree, stateOf, terminalName } from '../../../lib/activity';
 import { useReadOnArrival } from '../../../lib/arrival';
 import { type Command, commandsFor, matching } from '../../../lib/commands';
 import { useHost, useHostState } from '../../../lib/hosts';
-import { font, size, t, tint } from '../../../lib/theme';
+import { font, scaled, size, t, tint } from '../../../lib/theme';
 import { PRESSED, surface } from '../../../components/ui/surface';
 
-/** The pause between a message and its Enter — see `send`. */
-const ENTER_AFTER_MS = 80;
+/** The pause between a message and its Enter — see `send`. Codex (0.174)
+ * takes an Enter within 120 ms of text that came all at once for a new line
+ * in a paste, so the message sat in its box unsent. */
+const ENTER_AFTER_MS = 250;
 
 /** What a terminal's Backspace sends. */
 const BACKSPACE = '\x7f';
@@ -386,33 +388,20 @@ export default function TerminalScreen() {
   };
   const name = summary ? terminalName(summary) : 'Terminal';
   const state = stateFor(terminalId);
-  // With more than one, the tabs stand in the bar in the title's place: the
-  // chosen tab already names the terminal shown.
+  // With more than one, the bar names the worktree and the terminals are a
+  // row of tabs under it: the chosen tab already names the terminal shown.
   const tabs = located ? located.worktree.terminals.filter((x) => !x.closed || x.id === terminalId) : [];
+  const many = tabs.length > 1;
 
   return (
     <Screen full>
       <KeyboardAvoidingView style={styles.fill} behavior="padding">
         <Bar
           back
-          detail={located?.worktree.name}
-          tabs={
-            tabs.length > 1 ? (
-              <TabStrip
-                label={`Terminals in ${located?.worktree.name ?? 'this worktree'}`}
-                tabs={tabs.map((x) => ({
-                  key: x.id.toString(),
-                  label: terminalName(x),
-                  icon: x.agent ? <AgentMark agent={x.agent} size={12} /> : <TerminalGlyph size={12} color={t.dim} />,
-                  state: stateFor(x.id),
-                }))}
-                value={terminal}
-                onChange={(key) => router.setParams({ terminal: key })}
-              />
-            ) : undefined
-          }
+          detail={many ? located?.project.name : located?.worktree.name}
+          title={many ? located?.worktree.name : undefined}
           lead={
-            tabs.length > 1 ? undefined : (
+            many ? undefined : (
               <View style={styles.titleLine} accessible accessibilityLabel={state ? `${name}, ${state.word}` : name}>
                 <Marked dot={state?.color} ring={t.backdrop}>
                   {agent ? <AgentMark agent={agent} size={14} /> : <TerminalGlyph size={14} />}
@@ -424,6 +413,28 @@ export default function TerminalScreen() {
             )
           }
         />
+        {many ? (
+          <Tabs
+            label={`Terminals in ${located?.worktree.name ?? 'this worktree'}`}
+            style={styles.tabs}
+            tabs={tabs.map((x) => {
+              const label = terminalName(x);
+              const shown = stateFor(x.id);
+              return {
+                key: x.id.toString(),
+                label,
+                name: shown ? `${label}, ${shown.word}` : label,
+                icon: () => (
+                  <Marked dot={shown?.color} ring={t.backdrop}>
+                    {x.agent ? <AgentMark agent={x.agent} size={13} /> : <TerminalGlyph size={13} color={t.dim} />}
+                  </Marked>
+                ),
+              };
+            })}
+            value={terminal}
+            onChange={(key) => router.setParams({ terminal: key })}
+          />
+        ) : null}
 
         <View style={styles.body}>
           <Card style={styles.terminalCard}>
@@ -580,10 +591,12 @@ const styles = StyleSheet.create({
   waiting: { position: 'absolute', top: 12, left: 12, right: 12 },
   titleLine: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   title: { fontFamily: font.proseSemibold, fontSize: size.value, color: t.text },
+  // Clear of the cards under them, as the Worktrees filter is.
+  tabs: { marginBottom: size.gutter },
   body: { flex: 1, paddingHorizontal: size.gutter, gap: size.gutter },
   terminalCard: { flex: 1, padding: 8 },
   panel: { padding: 8, gap: 8 },
-  small: { fontSize: size.detail, lineHeight: 17, paddingHorizontal: 4 },
+  small: { fontSize: size.detail, lineHeight: scaled(17), paddingHorizontal: 4 },
   keys: { flexDirection: 'row', gap: 5 },
   key: {
     flex: 1,
@@ -593,7 +606,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  keyText: { fontFamily: font.chrome, fontSize: 12.5, color: t.dim },
+  keyText: { fontFamily: font.chrome, fontSize: scaled(12.5), color: t.dim },
   composer: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   // The chat's composer, field and Send alike, so the two screens type the
   // same way. One line here, though: Return sends to a terminal.
@@ -605,7 +618,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     color: t.text,
     fontFamily: font.prose,
-    fontSize: 15,
+    fontSize: scaled(15),
   },
   send: {
     width: size.control,
@@ -619,8 +632,8 @@ const styles = StyleSheet.create({
   sendReady: { backgroundColor: t.brand },
   // Live keys: ringed in the brand's green, so the field never passes for
   // the message line, and in the face of what a terminal draws.
-  liveInput: { fontFamily: font.chrome, fontSize: 14, borderWidth: 1, borderColor: tint(t.brand, 0.35) },
-  enterText: { fontFamily: font.chrome, fontSize: 16, color: t.text },
+  liveInput: { fontFamily: font.chrome, fontSize: scaled(14), borderWidth: 1, borderColor: tint(t.brand, 0.35) },
+  enterText: { fontFamily: font.chrome, fontSize: scaled(16), color: t.text },
   // Round, beside the round field and Send.
   menu: {
     width: size.control,

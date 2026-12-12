@@ -17,6 +17,10 @@ import type { Palette } from '@ket/remote';
 import { reloadAppAsync } from 'expo';
 import * as SecureStore from 'expo-secure-store';
 
+import { scaled } from './text-size';
+
+export { scaled };
+
 /** Desk, as the phone drew it before any desktop said otherwise. */
 const DESK = {
   /** The desk: the ground between cards. */
@@ -322,14 +326,16 @@ export const font = {
   codeSemibold: 'FiraCode_600SemiBold',
 } as const;
 
+/** The type sizes are at the text size chosen in Settings (lib/text-size.ts);
+ * the rest are not. */
 export const size = {
-  caption: 11,
-  detail: 12.5,
-  label: 13,
-  body: 14,
-  name: 14,
-  value: 15,
-  title: 15,
+  caption: scaled(11),
+  detail: scaled(12.5),
+  label: scaled(13),
+  body: scaled(14),
+  name: scaled(14),
+  value: scaled(15),
+  title: scaled(15),
   /** A worktree row. */
   row: 58,
   /** A plain list row: a setting, a device. */

@@ -14,7 +14,7 @@ import { reachIn } from '../lib/addresses';
 import { dropConnection } from '../lib/connection';
 import { phoneKey, saveHost } from '../lib/store';
 import { reasonOf } from '../lib/text';
-import { font, size, t } from '../lib/theme';
+import { font, scaled, size, t } from '../lib/theme';
 import { surface } from '../components/ui/surface';
 import { versionLabel } from '../lib/version';
 
@@ -242,10 +242,10 @@ const styles = StyleSheet.create({
   kbd: {
     minWidth: 22,
     height: 20,
-    lineHeight: 18,
+    lineHeight: scaled(18),
     textAlign: 'center',
     fontFamily: font.chrome,
-    fontSize: 11,
+    fontSize: scaled(11),
     color: t.dim,
     ...surface.outline,
     borderRadius: size.radiusSm,
@@ -255,9 +255,9 @@ const styles = StyleSheet.create({
   form: { padding: size.pad, gap: FORM_GAP },
   status: { paddingVertical: 20, alignItems: 'center' },
   words: { alignItems: 'center', gap: 8 },
-  title: { fontFamily: font.proseSemibold, fontSize: 20, color: t.text },
-  meta: { fontFamily: font.chrome, fontSize: 12, color: t.dim },
+  title: { fontFamily: font.proseSemibold, fontSize: scaled(20), color: t.text },
+  meta: { fontFamily: font.chrome, fontSize: scaled(12), color: t.dim },
   hint: { fontFamily: font.prose, fontSize: size.detail, color: t.dim },
-  confirmCode: { fontFamily: font.chromeMedium, fontSize: 30, letterSpacing: 2, color: t.text },
+  confirmCode: { fontFamily: font.chromeMedium, fontSize: scaled(30), letterSpacing: 2, color: t.text },
   code: { fontFamily: font.chrome, fontSize: size.label },
 });

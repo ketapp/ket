@@ -17,7 +17,7 @@ import {
   useLock,
   waitMs,
 } from '../lib/lock';
-import { font, size, t } from '../lib/theme';
+import { font, scaled, size, t } from '../lib/theme';
 import { PRESSED, surface } from './ui/surface';
 import { BrandMark, Erase, FaceScan, Fingerprint } from './icons';
 
@@ -256,8 +256,8 @@ const styles = StyleSheet.create({
   forgot: { alignSelf: 'center', paddingVertical: 8 },
   pad: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 22 },
   heading: { alignItems: 'center', gap: 6, paddingHorizontal: 24 },
-  title: { fontFamily: font.proseSemibold, fontSize: 20, color: t.text },
-  detail: { fontFamily: font.prose, fontSize: size.body, color: t.dim, textAlign: 'center', lineHeight: 20 },
+  title: { fontFamily: font.proseSemibold, fontSize: scaled(20), color: t.text },
+  detail: { fontFamily: font.prose, fontSize: size.body, color: t.dim, textAlign: 'center', lineHeight: scaled(20) },
   dots: { flexDirection: 'row', gap: 14 },
   dot: { width: 12, height: 12, borderRadius: 6, borderWidth: 1.5, borderColor: t.faint },
   dotOn: { backgroundColor: t.text, borderColor: t.text },
@@ -265,5 +265,5 @@ const styles = StyleSheet.create({
   error: { fontFamily: font.chrome, fontSize: size.detail, color: t.failed, marginTop: -8 },
   keys: { width: KEY * 3 + 28 * 2, flexDirection: 'row', flexWrap: 'wrap', columnGap: 28, rowGap: 14 },
   key: { width: KEY, height: KEY, borderRadius: KEY / 2, alignItems: 'center', justifyContent: 'center' },
-  keyText: { fontFamily: font.chrome, fontSize: 26, color: t.text },
+  keyText: { fontFamily: font.chrome, fontSize: scaled(26), color: t.text },
 });

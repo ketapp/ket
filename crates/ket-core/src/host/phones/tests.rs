@@ -1735,6 +1735,7 @@ fn pull_request_actions_are_refused_when_they_do_not_apply() {
         Payload::MergePullRequest(proto::MergePullRequest {
             worktree_id: worktree.to_owned(),
             method: proto::PullRequestMergeMethod::Squash as i32,
+            ..Default::default()
         })
     };
     assert_eq!(
@@ -1755,6 +1756,7 @@ fn pull_request_actions_are_refused_when_they_do_not_apply() {
             4,
             Payload::UpdatePullRequest(proto::UpdatePullRequest {
                 worktree_id: worktree.clone(),
+                ..Default::default()
             })
         ))
         .contains("not behind")
@@ -1765,6 +1767,7 @@ fn pull_request_actions_are_refused_when_they_do_not_apply() {
             5,
             Payload::ReopenPullRequest(proto::ReopenPullRequest {
                 worktree_id: worktree.clone(),
+                ..Default::default()
             })
         ))
         .contains("not closed")

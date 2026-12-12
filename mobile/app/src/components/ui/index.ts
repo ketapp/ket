@@ -10,3 +10,4 @@ export * from './marks';
 export * from './rows';
 export * from './surface';
 export * from './tabs';
+export * from './skeleton';

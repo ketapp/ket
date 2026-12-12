@@ -18,7 +18,9 @@ use crate::rate_limits::{ProviderSnapshot, SnapshotStatus};
 use crate::subagents::SubagentState;
 
 /// A pull request as a phone is sent it.
-fn pull_request_summary(open: &crate::github::PullRequestStatus) -> proto::PullRequestSummary {
+pub(super) fn pull_request_summary(
+    open: &crate::github::PullRequestStatus,
+) -> proto::PullRequestSummary {
     use crate::github::{CheckState, PullRequestState, Review};
     use proto::check_summary::State;
     use proto::pull_request_summary::{Review as Reviewed, State as Shown};

@@ -49,9 +49,10 @@ const navigation: Theme = {
 };
 void SystemUI.setBackgroundColorAsync(t.backdrop);
 
-/** The screens that are native modals — New task, Rename, the PIN — and so
- * are drawn over anything this layout draws, a blackout's cover included. */
-const OVER_THE_COVER = /^\/(new|rename)\/|^\/pin$/;
+/** The screens that are native modals — New task, Rename, a review, the
+ * PIN — and so are drawn over anything this layout draws, a blackout's cover
+ * included. */
+const OVER_THE_COVER = /^\/(new|rename|review)\/|^\/pin$/;
 
 export default function Layout() {
   const [loaded] = useFonts({
@@ -137,6 +138,10 @@ export default function Layout() {
         />
         <Stack.Screen
           name="rename/[host]/[worktree]"
+          options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }}
+        />
+        <Stack.Screen
+          name="review/[host]"
           options={{ presentation: 'transparentModal', animation: 'none', contentStyle: { backgroundColor: 'transparent' } }}
         />
       </Stack>

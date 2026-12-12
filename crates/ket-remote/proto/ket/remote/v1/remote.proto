@@ -142,6 +142,37 @@
 // 1.40 adds what a terminal's agent left running in the background — a
 // build, a test run, a dev server — and what of that ended a moment ago
 // (`TerminalSummary.jobs`), and StopJob, which ends one.
+//
+// 1.43 adds GetPullRequest: a worktree's pull request as its page on GitHub
+// has it — its title and description, its reviews, the comments under it,
+// the threads on its lines and when each check ran — answered with a
+// PullRequestPage.
+// 1.44 adds ListPullRequests: the pull requests open in each project a phone
+// names, read from GitHub when it asks, answered with a PullRequestList; lets
+// GetPullRequest name a project's pull request by number, for one with no
+// worktree; and adds GetPullRequestDiff, a pull request's diff as GitHub has
+// it.
+// 1.45 lets MergePullRequest, UpdatePullRequest, ReadyPullRequest and
+// ReopenPullRequest name a project's pull request by number, as
+// GetPullRequest does, so one with no worktree can be acted on; and a
+// PullRequestPage read by number carries where it stands, as a worktree's
+// summary would (`PullRequestPage.summary`).
+// 1.46 adds who merged a pull request and when it was merged or closed
+// (`PullRequestPage.merged_by`, `ended_ms`), for its page to end on; and
+// folds into a project's PullRequestList the open pull requests of the other
+// repositories its owner has that no project has (`PullRequestRow.repo`),
+// which GetPullRequest, GetPullRequestDiff and the pull request actions name
+// by `repo` beside `number`; and lets ListPullRequests ask for those merged
+// or closed in the last 30 days (`closed`), each row saying when
+// (`PullRequestRow.ended_ms`).
+// 1.47 adds ReviewPullRequest: a review of a pull request posted on GitHub
+// from the phone, a comment on the whole of it, approving it or asking for
+// changes; and says who a PullRequestPage was read as
+// (`PullRequestPage.viewer`), whom GitHub lets approve only another's.
+// 1.48 adds AddressPullRequestComments: Address comments with agent for a
+// pull request named by number, which no worktree may have. Its agent is
+// the worktree's that has its branch, or one ket makes on that branch, and
+// the answer names that worktree (PullRequestCommentsHandedOver).
 
 syntax = "proto3";
 
@@ -289,6 +320,20 @@ message Envelope {
     AgentSwitched agent_switched = 142;
     // Since 1.40.
     StopJob stop_job = 143;
+    // Since 1.43.
+    GetPullRequest get_pull_request = 144;
+    PullRequestPage pull_request_page = 145;
+    // Since 1.44.
+    ListPullRequests list_pull_requests = 146;
+    PullRequestList pull_request_list = 147;
+    GetPullRequestDiff get_pull_request_diff = 148;
+    PullRequestDiff pull_request_diff = 149;
+    // Since 1.47.
+    ReviewPullRequest review_pull_request = 150;
+    PullRequestReviewed pull_request_reviewed = 151;
+    // Since 1.48.
+    AddressPullRequestComments address_pull_request_comments = 152;
+    PullRequestCommentsHandedOver pull_request_comments_handed_over = 153;
   }
 }
 
@@ -1656,6 +1701,15 @@ message MergePullRequest {
   string worktree_id = 1;
   // Unspecified uses the repository's default of the methods it allows.
   PullRequestMergeMethod method = 2;
+  // Since 1.45, in place of `worktree_id`: pull request `number` of the
+  // project, whether or not a worktree has its branch. GitHub is asked where
+  // it stands first.
+  string project_id = 3;
+  uint64 number = 4;
+  // Since 1.46, with `number`: the repository it is in, `owner/name`, when
+  // it is not the project's own but another of its owner's
+  // (`PullRequestRow.repo`).
+  string repo = 5;
 }
 
 message PullRequestMerged {
@@ -1668,6 +1722,15 @@ message PullRequestMerged {
 // (`gh pr update-branch`). Needs no ket window. A mutation.
 message UpdatePullRequest {
   string worktree_id = 1;
+  // Since 1.45, in place of `worktree_id`: pull request `number` of the
+  // project, whether or not a worktree has its branch. GitHub is asked where
+  // it stands first.
+  string project_id = 2;
+  uint64 number = 3;
+  // Since 1.46, with `number`: the repository it is in, `owner/name`, when
+  // it is not the project's own but another of its owner's
+  // (`PullRequestRow.repo`).
+  string repo = 4;
 }
 
 message PullRequestUpdated {
@@ -1677,6 +1740,15 @@ message PullRequestUpdated {
 // Since 1.19. Mark a draft pull request ready for review.
 message ReadyPullRequest {
   string worktree_id = 1;
+  // Since 1.45, in place of `worktree_id`: pull request `number` of the
+  // project, whether or not a worktree has its branch. GitHub is asked where
+  // it stands first.
+  string project_id = 2;
+  uint64 number = 3;
+  // Since 1.46, with `number`: the repository it is in, `owner/name`, when
+  // it is not the project's own but another of its owner's
+  // (`PullRequestRow.repo`).
+  string repo = 4;
 }
 
 message PullRequestReadied {
@@ -1686,9 +1758,44 @@ message PullRequestReadied {
 // Since 1.19. Reopen a closed unmerged pull request.
 message ReopenPullRequest {
   string worktree_id = 1;
+  // Since 1.45, in place of `worktree_id`: pull request `number` of the
+  // project, whether or not a worktree has its branch. GitHub is asked where
+  // it stands first.
+  string project_id = 2;
+  uint64 number = 3;
+  // Since 1.46, with `number`: the repository it is in, `owner/name`, when
+  // it is not the project's own but another of its owner's
+  // (`PullRequestRow.repo`).
+  string repo = 4;
 }
 
 message PullRequestReopened {
+  uint64 number = 1;
+}
+
+// Since 1.47. Post a review of a pull request on GitHub as the account its
+// project is read as (`gh pr review`): a comment on the whole of it, or
+// approving it, or asking for changes, each with what `body` says. GitHub
+// refuses approving or asking changes of one's own pull request, and a
+// comment or changes asked for with nothing said. Needs no ket window. A
+// mutation; answered with PullRequestReviewed, or an Error saying why not.
+// Asked again under the same idempotency key, it answers with how that one
+// went rather than posting it twice.
+message ReviewPullRequest {
+  // A worktree's own, or in its place pull request `number` of the project,
+  // in `repo` when that is another of its owner's, as MergePullRequest names
+  // one.
+  string worktree_id = 1;
+  string project_id = 2;
+  uint64 number = 3;
+  string repo = 4;
+  // COMMENTED, APPROVED or CHANGES_REQUESTED.
+  PullRequestReview.Verdict verdict = 5;
+  // In GitHub's Markdown.
+  string body = 6;
+}
+
+message PullRequestReviewed {
   uint64 number = 1;
 }
 
@@ -1705,6 +1812,241 @@ message CommentsHandedOver {
   // No agent was running, and the one ket on the desktop is starting has
   // not taken the message yet.
   bool starting = 1;
+}
+
+// Since 1.48. Hand the unresolved review comments of pull request `number`
+// of a project to an agent, as AddressComments does a worktree's, when no
+// worktree may have it: to the agent of the project's worktree that has its
+// branch checked out, or else of a worktree ket makes for it. That one is on
+// the pull request's own branch, fetched from origin and tracking it there,
+// so what the agent pushes updates the pull request; a local branch of that
+// name is kept as it is, for the agent to pull. Refused for a pull request
+// from a fork, whose branch is not in origin, and while git has the branch
+// checked out somewhere else, which it names. Only the project's own
+// repository's, and only while it is open with changes requested or review
+// comments unresolved. Needs a ket window open. A mutation; answered with
+// PullRequestCommentsHandedOver, or an Error saying why not. Asked again
+// under the same idempotency key, it answers with how that one went rather
+// than doing it twice.
+message AddressPullRequestComments {
+  string project_id = 1;
+  uint64 number = 2;
+}
+
+message PullRequestCommentsHandedOver {
+  // The worktree whose agent has them, or is starting with them.
+  string worktree_id = 1;
+  // As CommentsHandedOver's.
+  bool starting = 2;
+}
+
+// Since 1.43. Read a worktree's pull request as its page on GitHub has it.
+// The desktop asks GitHub with `gh`, which takes a moment, and needs no ket
+// window. Nothing is changed by it. Answered with a PullRequestPage, or an
+// Error saying why not: no pull request found for the worktree, or what
+// `gh` said.
+message GetPullRequest {
+  string worktree_id = 1;
+  // Since 1.44, in place of `worktree_id`: pull request `number` of the
+  // project, whether or not a worktree has its branch.
+  string project_id = 2;
+  uint64 number = 3;
+  // Since 1.46, with `number`: the repository it is in, `owner/name`, when
+  // it is not the project's own but another of its owner's
+  // (`PullRequestRow.repo`).
+  string repo = 4;
+}
+
+message PullRequestPage {
+  string worktree_id = 1;
+  uint64 number = 2;
+  string title = 3;
+  // Its description, in GitHub's Markdown.
+  string body = 4;
+  // Who opened it: a GitHub login.
+  string author = 5;
+  // When it was opened, Unix milliseconds. Zero when GitHub did not say.
+  uint64 opened_ms = 6;
+  // The branch it asks to merge into.
+  string base = 7;
+  // How many commits it carries.
+  uint32 commits = 8;
+  // In GitHub's order.
+  repeated PullRequestCheck checks = 9;
+  // Oldest first. A review still being written is not among them.
+  repeated PullRequestReview reviews = 10;
+  // The comments under it, on no line. Oldest first.
+  repeated PullRequestComment comments = 11;
+  // The threads on its lines, in GitHub's order.
+  repeated PullRequestThread threads = 12;
+  // Some of its text was too long to carry and was cut short.
+  bool cut = 13;
+  // Since 1.44. The project it is in, when it was asked for by number.
+  string project_id = 14;
+  // The branch it brings in.
+  string head = 15;
+  // Its page on GitHub.
+  string url = 16;
+  bool draft = 17;
+  PullRequestSummary.Review review = 18;
+  PullRequestSummary.State state = 19;
+  // Since 1.45, for one read by number: where it stands, as a worktree's
+  // summary would say, the merge methods its repository allows among it, for
+  // acting on it. Unset for a fork's, which is not read that way.
+  PullRequestSummary summary = 20;
+  // Since 1.46. Who merged it: a GitHub login. Empty while it is not merged.
+  string merged_by = 21;
+  // Since 1.46. When it was merged or closed, Unix milliseconds. Zero while
+  // it is open, or when GitHub did not say.
+  uint64 ended_ms = 22;
+  // Since 1.47. The GitHub login it was read as: whom a review posted from
+  // the phone is by. Empty when GitHub did not say.
+  string viewer = 23;
+}
+
+// Since 1.44. The pull requests open in each project named, read from GitHub
+// when a phone asks: not kept in the snapshot, so a phone not looking costs
+// nothing. Each project is read as its own GitHub account. Answered with a
+// PullRequestList.
+message ListPullRequests {
+  repeated string project_ids = 1;
+  // Only those opened by the account each project is read as.
+  bool mine = 2;
+  // Read again now, rather than take a read from the last half minute.
+  bool fresh = 3;
+  // Since 1.46. Those merged or closed in the last 30 days, most recently
+  // closed first, in place of the open ones.
+  bool closed = 4;
+}
+
+message PullRequestList {
+  // In the order asked.
+  repeated ProjectPullRequests projects = 1;
+  bool mine = 2;
+  // Since 1.46: as asked.
+  bool closed = 3;
+}
+
+// One project's open pull requests, most recently changed first.
+message ProjectPullRequests {
+  string project_id = 1;
+  // The GitHub account it was read as: who "mine" means. Empty when unknown.
+  string login = 2;
+  repeated PullRequestRow rows = 3;
+  // Why it could not be read; empty when it was.
+  string error = 4;
+  // More are open than were read.
+  bool partial = 5;
+  // Not on GitHub: nothing to show, and nothing wrong.
+  bool not_on_github = 6;
+}
+
+// One open pull request, as a list row shows it.
+message PullRequestRow {
+  // Where it stands. `unresolved_comments` and the merge methods are not
+  // read for a list.
+  PullRequestSummary summary = 1;
+  string title = 2;
+  // The branch it brings in.
+  string head = 3;
+  // Who opened it: a GitHub login.
+  string author = 4;
+  // When it last changed, Unix milliseconds.
+  uint64 updated_ms = 5;
+  // The worktree on this desktop whose own pull request it is, by number,
+  // whose pull request screen has its actions; empty when none is.
+  string worktree_id = 6;
+  // Since 1.46. The repository it is in, `owner/name`, when it is not the
+  // project's own: one of the same owner's that no project has, its open
+  // pull requests folded under this one. Empty for the project's own.
+  string repo = 7;
+  // Since 1.46. When it was merged or closed, Unix milliseconds: in a list
+  // of closed ones. Zero while it is open.
+  uint64 ended_ms = 8;
+}
+
+// Since 1.44. A project's pull request's diff as GitHub has it: everything it
+// would merge, as one unified diff. Answered with a PullRequestDiff.
+message GetPullRequestDiff {
+  string project_id = 1;
+  uint64 number = 2;
+  // Since 1.46, with `number`: the repository it is in, `owner/name`, when
+  // it is not the project's own but another of its owner's
+  // (`PullRequestRow.repo`).
+  string repo = 3;
+}
+
+message PullRequestDiff {
+  string project_id = 1;
+  uint64 number = 2;
+  // A unified diff, as `git diff` writes one.
+  string text = 3;
+  // Too long to carry whole: cut at the end of a file.
+  bool cut = 4;
+}
+
+// One check with when it ran, for saying how long it took.
+message PullRequestCheck {
+  string name = 1;
+  CheckSummary.State state = 2;
+  // Its page, or empty.
+  string url = 3;
+  // The workflow it is a job of — "CI" — or empty for a status another
+  // service posted.
+  string workflow = 4;
+  // Unix milliseconds. Zero when GitHub did not say.
+  uint64 started_ms = 5;
+  // Zero while it runs.
+  uint64 completed_ms = 6;
+}
+
+message PullRequestReview {
+  // GitHub's id for it, which a PullRequestThread names the review it
+  // began in by.
+  string id = 1;
+  // A GitHub login.
+  string author = 2;
+  enum Verdict {
+    // Comments, with no verdict.
+    COMMENTED = 0;
+    APPROVED = 1;
+    CHANGES_REQUESTED = 2;
+    // A verdict since set aside.
+    DISMISSED = 3;
+  }
+  Verdict verdict = 3;
+  // What it says over its line comments. Often empty.
+  string body = 4;
+  // When it was sent, Unix milliseconds.
+  uint64 at_ms = 5;
+}
+
+// Something said on a pull request: under it, or in a thread on its lines.
+message PullRequestComment {
+  // A GitHub login. Empty when GitHub did not say.
+  string author = 1;
+  // In GitHub's Markdown.
+  string body = 2;
+  // Unix milliseconds.
+  uint64 at_ms = 3;
+}
+
+message PullRequestThread {
+  // The review its first comment was left in: a PullRequestReview's id.
+  string review_id = 1;
+  string path = 2;
+  // The line it is on, in the file as the pull request has it. Zero once
+  // those lines have changed under it.
+  uint32 line = 3;
+  bool resolved = 4;
+  // The lines it was written on have changed since.
+  bool outdated = 5;
+  // The last lines of the diff it was written on, under a hunk header that
+  // numbers them: a unified diff, as Diff.text is. Empty when GitHub kept
+  // none.
+  string hunk = 6;
+  // The comment that began it, then its replies.
+  repeated PullRequestComment comments = 7;
 }
 
 // Since 1.21. Open background session `session` in the agent view terminal

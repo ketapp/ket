@@ -7,7 +7,7 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTim
 import Svg, { Circle, Ellipse, G, Line, Path, Polygon, Polyline, Rect } from 'react-native-svg';
 
 import { GLYPHS, type Glyph, type GlyphPart } from '../../lib/glyphs';
-import { font, sessionColor, size, t, tint } from '../../lib/theme';
+import { font, scaled, sessionColor, size, t, tint } from '../../lib/theme';
 import { AgentGlyph, TerminalGlyph } from '../icons';
 
 /** The glyph a project's icon names (`glyph:<name>`, from a desktop at 1.27
@@ -268,12 +268,12 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: t.elevated,
   },
-  chipText: { fontFamily: font.chromeMedium, fontSize: 12, color: t.dim, fontVariant: ['tabular-nums'] },
+  chipText: { fontFamily: font.chromeMedium, fontSize: scaled(12), color: t.dim, fontVariant: ['tabular-nums'] },
   badge: { borderRadius: size.radiusSm, alignItems: 'center', justifyContent: 'center' },
-  badgeText: { fontFamily: font.chromeSemibold, fontSize: 11.5 },
+  badgeText: { fontFamily: font.chromeSemibold, fontSize: scaled(11.5) },
   tag: {
     fontFamily: font.prose,
-    fontSize: 11.5,
+    fontSize: scaled(11.5),
     color: t.dim,
     backgroundColor: t.sunken,
     paddingHorizontal: 7,

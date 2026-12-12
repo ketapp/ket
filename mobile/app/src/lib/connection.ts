@@ -33,12 +33,18 @@ import {
   ErrorCode,
   FixChecksSchema,
   AddressCommentsSchema,
+  AddressPullRequestCommentsSchema,
   GetPullRequestDraftSchema,
+  GetPullRequestDiffSchema,
+  GetPullRequestSchema,
   OpenPullRequestSchema,
   MergePullRequestSchema,
   UpdatePullRequestSchema,
   ReadyPullRequestSchema,
   ReopenPullRequestSchema,
+  ReviewPullRequestSchema,
+  PullRequestSummary_State,
+  type PullRequestReview_Verdict,
   PinWorktreeSchema,
   RenameWorktreeSchema,
   RegisterPushSchema,
@@ -48,6 +54,12 @@ import {
   DeleteWorktreeSchema,
   WakeTerminalSchema,
   type PullRequestDraft,
+  ListPullRequestsSchema,
+  type PullRequestDiff,
+  type PullRequestList,
+  PullRequestListSchema,
+  type ProjectPullRequests,
+  type PullRequestPage,
   type PullRequestOpened,
   type PullRequestMergeMethod,
   GetChangesSchema,
@@ -137,6 +149,10 @@ const REVIEW_WAIT_MS = 20_000;
  * a commit that runs the repository's hooks, a push, and two `gh` calls. */
 const PULL_REQUEST_WAIT_MS = 180_000;
 
+/** How long a pull request's page is waited for: the desktop asks GitHub
+ * twice for it, and gives each ask half a minute. */
+const PULL_REQUEST_READ_MS = 60_000;
+
 /** How long a delete is waited for: the desktop gives its window two
  * minutes to walk the checkout and ask git, and this is a little longer. */
 const DELETE_WAIT_MS = 150_000;
@@ -162,8 +178,21 @@ const DROPPED = 'the connection to the desktop dropped';
  * starting, when `starting` — or why it was not. */
 export type FixedChecks = { starting: boolean } | { why: string };
 
-/** How Address comments with agent went, the same shape as Fix checks. */
-export type AddressedComments = { starting: boolean } | { why: string };
+/** How Address comments with agent went, the same shape as Fix checks —
+ * for a pull request by number (desktop 1.48), with the worktree whose agent
+ * took them. */
+export type AddressedComments = { starting: boolean; worktreeId?: string } | { why: string };
+
+/** Which pull request an action is for: a worktree's own, by the worktree's
+ * id, or since desktop 1.45 a project's by number, which needs no worktree —
+ * since 1.46 in `repo`, another of the project's owner's, when it is not the
+ * project's own. */
+export type PullRequestAt = string | { projectId: string; number: bigint; repo?: string };
+
+/** `at` as an action's message names it. */
+function named(at: PullRequestAt): { worktreeId: string } | { projectId: string; number: bigint; repo: string } {
+  return typeof at === 'string' ? { worktreeId: at } : { projectId: at.projectId, number: at.number, repo: at.repo ?? '' };
+}
 
 /** A fresh idempotency key, naming one change however often it is sent. */
 function newKey(): string {
@@ -281,6 +310,20 @@ export interface ConnectionState {
   readonly freshSince: number | null;
   /** When the snapshot came; `null` before the first. */
   readonly snapshotAt: number | null;
+  /** When a pull request last changed from this phone — merged, updated,
+   * readied or reopened — for lists of them to read again; 0 before. */
+  readonly pullRequestsActed: number;
+  /** The pull requests merged from this phone, by {@link endedKey}: a list
+   * shows them so at once, while what it last read, or GitHub's search for
+   * a minute after, still has them open. */
+  readonly pullRequestsEnded: ReadonlyMap<string, PullRequestSummary_State>;
+}
+
+/** A pull request as {@link ConnectionState.pullRequestsEnded} keys it: its
+ * project, its repository as a list row names it (empty for the project's
+ * own) and its number. */
+export function endedKey(projectId: string, repo: string, number: bigint): string {
+  return `${projectId}\n${repo}\n${number.toString()}`;
 }
 
 /** Whether `kept`, a connection state's copy of a saved host, still matches
@@ -320,6 +363,12 @@ export class HostConnection {
   /** Requests waiting for their answer: each fails at once if the session
    * ends, rather than waiting out its timeout on a socket that is gone. */
   private readonly pending = new Map<bigint, { resolve: (reply: Envelope) => void; reject: (error: Error) => void }>();
+  /** Each project's pull requests as last read, by project, whether only
+   * "mine" and whether closed: drawn at once the next time they are asked
+   * for, while they are read again. */
+  private readonly pullRequestsRead = new Map<string, ProjectPullRequests>();
+  private pullRequestsActed = 0;
+  private pullRequestsEnded: ReadonlyMap<string, PullRequestSummary_State> = new Map();
   private readonly listeners = new Set<Listener>();
   private readonly changed = new Set<() => void>();
   /** Prompts the desktop accepted or says are gone, held until a snapshot
@@ -445,6 +494,8 @@ export class HostConnection {
       was.failures === this.failures &&
       was.freshSince === this.freshSince &&
       was.snapshotAt === this.snapshotAt &&
+      was.pullRequestsActed === this.pullRequestsActed &&
+      was.pullRequestsEnded === this.pullRequestsEnded &&
       sameHost(was.host, this.host)
     ) {
       return was;
@@ -466,6 +517,8 @@ export class HostConnection {
       failures: this.failures,
       freshSince: this.freshSince,
       snapshotAt: this.snapshotAt,
+      pullRequestsActed: this.pullRequestsActed,
+      pullRequestsEnded: this.pullRequestsEnded,
     };
     return this.made;
   }
@@ -1017,37 +1070,93 @@ export class HostConnection {
     }
   }
 
-  /** Merges a worktree's pull request on GitHub (desktop 1.19). `null` once
-   * GitHub has it, or why it refused. Unspecified method uses the repository's
-   * default of the methods it allows. */
-  async mergePullRequest(worktreeId: string, method?: PullRequestMergeMethod): Promise<string | null> {
-    return this.prAction(
-      { case: 'mergePullRequest', value: create(MergePullRequestSchema, { worktreeId, method }) },
-      'pullRequestMerged',
-    );
+  /** Address comments with agent for pull request `number` of a project, one
+   * no worktree may have (desktop 1.48): the desktop hands them to the
+   * worktree with its branch, or to one it makes on that branch, and says
+   * which. Asked again after a dropped link as {@link addressComments} is. */
+  async addressPullRequestComments(projectId: string, number: bigint): Promise<AddressedComments> {
+    const payload: Envelope['payload'] = {
+      case: 'addressPullRequestComments',
+      value: create(AddressPullRequestCommentsSchema, { projectId, number }),
+    };
+    const key = newKey();
+    const until = Date.now() + FIX_CHECKS_WAIT_MS;
+    for (;;) {
+      let reply: Envelope;
+      try {
+        reply = await this.request(payload, key, Math.max(until - Date.now(), 1));
+      } catch (error) {
+        const dropped = error instanceof Error && error.message === DROPPED;
+        if (dropped && (await this.reconnected(until))) continue;
+        throw error;
+      }
+      if (reply.payload.case === 'error') return { why: reply.payload.value.message };
+      if (reply.payload.case !== 'pullRequestCommentsHandedOver') return { why: 'the desktop did not say how it went' };
+      const { starting, worktreeId } = reply.payload.value;
+      return { starting, worktreeId };
+    }
   }
 
-  /** Updates a worktree's pull request branch from its base (desktop 1.19). */
-  async updatePullRequest(worktreeId: string): Promise<string | null> {
+  /** Merges a pull request on GitHub (desktop 1.19; by number, 1.45). `null`
+   * once GitHub has it, or why it refused. Unspecified method uses the
+   * repository's default of the methods it allows. */
+  async mergePullRequest(at: PullRequestAt, method?: PullRequestMergeMethod): Promise<string | null> {
+    const why = await this.prAction(
+      { case: 'mergePullRequest', value: create(MergePullRequestSchema, { ...named(at), method }) },
+      'pullRequestMerged',
+    );
+    if (why === null) this.sawEnded(at, PullRequestSummary_State.MERGED);
+    return why;
+  }
+
+  /** Notes that the pull request `at` names ended as `state` here: a
+   * worktree's, by its project and number as the snapshot has them. */
+  private sawEnded(at: PullRequestAt, state: PullRequestSummary_State): void {
+    let key: string | null = null;
+    if (typeof at === 'string') {
+      for (const project of this.snapshot?.projects ?? []) {
+        const pr = project.worktrees.find((worktree) => worktree.id === at)?.pullRequest;
+        if (pr) key = endedKey(project.id, '', pr.number);
+      }
+    } else key = endedKey(at.projectId, at.repo ?? '', at.number);
+    if (key === null) return;
+    this.pullRequestsEnded = new Map(this.pullRequestsEnded).set(key, state);
+    this.notify();
+  }
+
+  /** Updates a pull request's branch from its base (desktop 1.19; by number,
+   * 1.45). */
+  async updatePullRequest(at: PullRequestAt): Promise<string | null> {
     return this.prAction(
-      { case: 'updatePullRequest', value: create(UpdatePullRequestSchema, { worktreeId }) },
+      { case: 'updatePullRequest', value: create(UpdatePullRequestSchema, named(at)) },
       'pullRequestUpdated',
     );
   }
 
-  /** Marks a draft pull request ready for review (desktop 1.19). */
-  async readyPullRequest(worktreeId: string): Promise<string | null> {
+  /** Marks a draft pull request ready for review (desktop 1.19; by number,
+   * 1.45). */
+  async readyPullRequest(at: PullRequestAt): Promise<string | null> {
     return this.prAction(
-      { case: 'readyPullRequest', value: create(ReadyPullRequestSchema, { worktreeId }) },
+      { case: 'readyPullRequest', value: create(ReadyPullRequestSchema, named(at)) },
       'pullRequestReadied',
     );
   }
 
-  /** Reopens a closed unmerged pull request (desktop 1.19). */
-  async reopenPullRequest(worktreeId: string): Promise<string | null> {
+  /** Reopens a closed unmerged pull request (desktop 1.19; by number, 1.45). */
+  async reopenPullRequest(at: PullRequestAt): Promise<string | null> {
     return this.prAction(
-      { case: 'reopenPullRequest', value: create(ReopenPullRequestSchema, { worktreeId }) },
+      { case: 'reopenPullRequest', value: create(ReopenPullRequestSchema, named(at)) },
       'pullRequestReopened',
+    );
+  }
+
+  /** Posts a review of a pull request on GitHub (desktop 1.47): `body` as a
+   * comment on the whole of it, approving it or asking for changes, by
+   * `verdict`. `null` once it is posted, or GitHub's reason it was not. */
+  async reviewPullRequest(at: PullRequestAt, verdict: PullRequestReview_Verdict, body: string): Promise<string | null> {
+    return this.prAction(
+      { case: 'reviewPullRequest', value: create(ReviewPullRequestSchema, { ...named(at), verdict, body }) },
+      'pullRequestReviewed',
     );
   }
 
@@ -1280,7 +1389,11 @@ export class HostConnection {
         throw error;
       }
       if (reply.payload.case === 'error') return reply.payload.value.message;
-      if (reply.payload.case === ok) return null;
+      if (reply.payload.case === ok) {
+        this.pullRequestsActed = Date.now();
+        this.notify();
+        return null;
+      }
       return 'the desktop did not say how it went';
     }
   }
@@ -1322,6 +1435,69 @@ export class HostConnection {
     const reply = await this.send({ case: 'getPullRequestDraft', value: create(GetPullRequestDraftSchema, { worktreeId }) });
     if (reply.payload.case === 'pullRequestDraft') return reply.payload.value;
     throw new Error(reply.payload.case === 'error' ? reply.payload.value.message : 'the desktop did not send the draft');
+  }
+
+  /** A worktree's pull request as its page on GitHub has it (desktop 1.43):
+   * what it says, its reviews, the comments under it, the threads on its
+   * lines and when each check ran. The desktop asks GitHub for it, which
+   * takes a moment, so it is waited on longer than most answers. */
+  async pullRequest(worktreeId: string): Promise<PullRequestPage> {
+    const payload: Envelope['payload'] = { case: 'getPullRequest', value: create(GetPullRequestSchema, { worktreeId }) };
+    const reply = await this.request(payload, '', PULL_REQUEST_READ_MS);
+    if (reply.payload.case === 'pullRequestPage') return reply.payload.value;
+    throw new Error(reply.payload.case === 'error' ? reply.payload.value.message : 'the desktop did not send the pull request');
+  }
+
+  /** A project's pull request by number, with or without a worktree on its
+   * branch (desktop 1.44): the same page as {@link pullRequest}. One in
+   * `repo`, another of the project's owner's, since 1.46. */
+  async pullRequestByNumber(projectId: string, number: bigint, repo = ''): Promise<PullRequestPage> {
+    const payload: Envelope['payload'] = { case: 'getPullRequest', value: create(GetPullRequestSchema, { projectId, number, repo }) };
+    const reply = await this.request(payload, '', PULL_REQUEST_READ_MS);
+    if (reply.payload.case === 'pullRequestPage') return reply.payload.value;
+    throw new Error(reply.payload.case === 'error' ? reply.payload.value.message : 'the desktop did not send the pull request');
+  }
+
+  /** The pull requests open in each project named, read from GitHub as each
+   * project's own account (desktop 1.44) — or since 1.46, when `closed`,
+   * those merged or closed in the last 30 days; only those it opened when
+   * `mine`. The desktop keeps a read for half a minute unless `fresh`. */
+  async pullRequests(projectIds: string[], mine: boolean, fresh: boolean, closed = false): Promise<PullRequestList> {
+    const payload: Envelope['payload'] = {
+      case: 'listPullRequests',
+      value: create(ListPullRequestsSchema, { projectIds, mine, fresh, closed }),
+    };
+    const reply = await this.request(payload, '', PULL_REQUEST_READ_MS);
+    if (reply.payload.case === 'pullRequestList') {
+      for (const section of reply.payload.value.projects) {
+        this.pullRequestsRead.set(`${section.projectId}\n${mine}\n${closed}`, section);
+      }
+      return reply.payload.value;
+    }
+    throw new Error(reply.payload.case === 'error' ? reply.payload.value.message : 'the desktop did not send its pull requests');
+  }
+
+  /** What {@link pullRequests} last read of these projects, as one list, or
+   * `null` while any of them is yet to be read, or none is named. */
+  pullRequestsKept(projectIds: string[], mine: boolean, closed = false): PullRequestList | null {
+    if (projectIds.length === 0) return null;
+    const projects: ProjectPullRequests[] = [];
+    for (const id of projectIds) {
+      const kept = this.pullRequestsRead.get(`${id}\n${mine}\n${closed}`);
+      if (!kept) return null;
+      projects.push(kept);
+    }
+    return create(PullRequestListSchema, { projects, mine, closed });
+  }
+
+  /** A pull request's diff as GitHub has it (desktop 1.44): everything it
+   * would merge, as one unified diff, cut at a file's end when long. One in
+   * `repo`, another of the project's owner's, since 1.46. */
+  async pullRequestDiff(projectId: string, number: bigint, repo = ''): Promise<PullRequestDiff> {
+    const payload: Envelope['payload'] = { case: 'getPullRequestDiff', value: create(GetPullRequestDiffSchema, { projectId, number, repo }) };
+    const reply = await this.request(payload, '', PULL_REQUEST_READ_MS);
+    if (reply.payload.case === 'pullRequestDiff') return reply.payload.value;
+    throw new Error(reply.payload.case === 'error' ? reply.payload.value.message : 'the desktop did not send the diff');
   }
 
   /** Commits a worktree's work, pushes its branch and opens a pull request

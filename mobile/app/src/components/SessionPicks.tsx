@@ -12,7 +12,7 @@ import { Bolt, Check, Pause, Pencil, Shield, Sliders } from './icons';
 import { ModelSheet } from './ModelSheet';
 import { Spinner } from './ui/marks';
 import type { HostConnection } from '../lib/connection';
-import { font, t } from '../lib/theme';
+import { font, scaled, t } from '../lib/theme';
 import { PRESSED, surface } from './ui/surface';
 
 /** Picks the desktop has made and its snapshot hasn't reported yet: each
@@ -276,5 +276,5 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     ...surface.float,
   },
-  pillText: { fontFamily: font.prose, fontSize: 13.5, fontWeight: '500', color: t.text, maxWidth: 104 },
+  pillText: { fontFamily: font.prose, fontSize: scaled(13.5), fontWeight: '500', color: t.text, maxWidth: 104 },
 });

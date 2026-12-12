@@ -853,6 +853,10 @@ impl StatusStore {
         }
 
         if crate::codex_subagent_prompt::lead(entry, report) {
+            if matches!(report.event, HookEvent::Stop | HookEvent::StopFailure) {
+                let ended = TurnEnd::of(entry, report);
+                self.ended(ended);
+            }
             return true;
         }
 

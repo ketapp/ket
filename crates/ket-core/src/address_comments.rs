@@ -5,12 +5,20 @@
 //! comments included, and types one message naming each into the worktree's
 //! agent. The agent is told to address them and push with `ket pr`, the
 //! way Fix checks with agent hands over failed checks.
+//!
+//! A phone can ask the same of a pull request no worktree has: ket checks
+//! its branch out in a worktree of its own — [`check_out`] — and hands the
+//! comments to that worktree's agent.
 
 use std::fmt::Write as _;
+use std::path::Path;
 
-use crate::Result;
+use crate::git::Git;
 use crate::github::{self, Checkout, PullRequestStatus, ReviewComment};
-use crate::id::WorktreeId;
+use crate::id::{ProjectId, WorktreeId};
+use crate::workspace::Workspace;
+use crate::worktree::{self, Worktree};
+use crate::{KetError, Result};
 
 /// What the agent in `worktree` is told about `status`'s unresolved review
 /// comments: the prompt to type, after reading them as `at`'s account.
@@ -25,6 +33,72 @@ pub fn hand_over(
 ) -> Result<String> {
     let comments = github::unresolved_review_comments(at, status.number)?;
     Ok(prompt(status.number, worktree, &comments))
+}
+
+/// [`hand_over`], for a worktree on a pull request's own branch that ket
+/// checked out to address them: others may push to it too.
+pub fn hand_over_pull_request(
+    at: &Checkout,
+    worktree: &WorktreeId,
+    status: &PullRequestStatus,
+) -> Result<String> {
+    let mut prompt = hand_over(at, worktree, status)?;
+    let _ = write!(
+        prompt,
+        " The branch is pull request #{}'s, and someone else may push to it: pull before you push.",
+        status.number
+    );
+    Ok(prompt)
+}
+
+/// Readies `branch`, a pull request's, in the repository at `root` to be
+/// checked out in a worktree of its own: refused while git has it checked
+/// out anywhere, as `git worktree add` would refuse it, saying where; else
+/// fetched from origin.
+pub fn fetch_head(root: &Path, branch: &str) -> Result<()> {
+    let git = Git::new(root);
+    if let Some(path) = git.checkout_of(branch)? {
+        return Err(KetError::Conflict(format!(
+            "the pull request's branch {branch} is checked out at {}",
+            path.display()
+        )));
+    }
+    git.fetch_branch("origin", branch)
+}
+
+/// A worktree of `project` on `branch`, a pull request's, made for its
+/// review comments to be addressed in: the branch the pull request is open
+/// from, rather than the new one [`Workspace::create_worktree`] cuts, which
+/// refuses an existing branch. Its local branch tracks `origin/<branch>`,
+/// so what the agent pushes updates the pull request: made from there when
+/// there is none, and kept where it is, for the agent to pull, when there
+/// is, along with any upstream it has. Recorded as ket records a checkout
+/// it adopts. [`fetch_head`] first.
+pub fn check_out(workspace: &Workspace, project: &ProjectId, branch: &str) -> Result<Worktree> {
+    let project = workspace
+        .projects()?
+        .into_iter()
+        .find(|known| &known.id == project)
+        .ok_or_else(|| KetError::UnknownProject(project.as_str().to_owned()))?;
+    let git = Git::new(&project.root);
+    git.track(branch, &format!("origin/{branch}"))?;
+    let id = worktree::id_for(&project.id, branch);
+    let path = worktree::path_for(&workspace.config().worktrees_dir()?, &project.id, &id);
+    if path.exists() {
+        return Err(KetError::Conflict(format!(
+            "{} already exists on disk",
+            path.display()
+        )));
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| KetError::io(parent, e))?;
+    }
+    git.worktree_add_existing(&path, branch)?;
+    workspace
+        .adopt_worktree(&project.id, &path)
+        .inspect_err(|_| {
+            let _ = git.worktree_remove(&path, true);
+        })
 }
 
 /// The words the agent is given — see [`hand_over`].

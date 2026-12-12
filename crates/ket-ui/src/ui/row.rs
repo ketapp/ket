@@ -109,6 +109,21 @@ pub(crate) fn block_row_with_rail(
     rail: Color,
     t: &Theme,
 ) -> Stateful<Div> {
+    let wash = crate::paint::alpha(paint(t.hover), 0.55);
+    block_row_washed(id, selected, rail, wash, t)
+}
+
+/// A [`block_row_with_rail`] whose hover is `wash`: on a float, where a row
+/// steps lighter than its card rather than darker. Chosen here, not added
+/// after: gpui takes one hover style per element, and a debug build aborts
+/// on a second.
+pub(crate) fn block_row_washed(
+    id: impl Into<ElementId>,
+    selected: bool,
+    rail: Color,
+    wash: gpui::Rgba,
+    t: &Theme,
+) -> Stateful<Div> {
     let el = div()
         .id(id)
         .relative()
@@ -128,7 +143,7 @@ pub(crate) fn block_row_with_rail(
     if selected {
         el
     } else {
-        el.hover(|style| style.bg(crate::paint::alpha(paint(t.hover), 0.55)))
+        el.hover(move |style| style.bg(wash))
     }
 }
 

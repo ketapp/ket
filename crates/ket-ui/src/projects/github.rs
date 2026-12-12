@@ -74,11 +74,26 @@ impl Shell {
         let t = &self.theme;
         Some(match &dialog.github_repo {
             None => caption("Checking the repository\u{2026}", t).into_any_element(),
-            Some(Ok(repo)) => line()
-                .flex_wrap()
-                .child(sized_icon(Icon::Check, px(12.0), paint(t.status.running)))
-                .child(caption("Issues go to", t))
-                .child(caption(repo.clone(), t).font_family(self.font_family.clone()))
+            // The repository on a line of its own, under the words rather
+            // than the check: a long name wrapped mid-line started flush left,
+            // under the icon.
+            Some(Ok(repo)) => div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .min_w_0()
+                .child(
+                    line()
+                        .child(sized_icon(Icon::Check, px(12.0), paint(t.status.running)))
+                        .child(caption("Issues go to", t)),
+                )
+                .child(
+                    caption(repo.clone(), t)
+                        .font_family(self.font_family.clone())
+                        .pl(px(17.0))
+                        .min_w_0()
+                        .truncate(),
+                )
                 .into_any_element(),
             Some(Err(_)) => line()
                 .child(sized_icon(

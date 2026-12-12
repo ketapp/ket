@@ -735,6 +735,29 @@ pub fn take_phone_fix_checks() -> Option<(u64, String, String)> {
     (!asked.is_empty()).then(|| asked.remove(0))
 }
 
+/// A phone's Address comments with agent for a pull request no worktree has
+/// — see [`take_phone_pull_request`].
+#[derive(Debug, Clone)]
+pub struct PhonePullRequest {
+    /// Answered with [`finish_phone_fix_checks`].
+    pub req: u64,
+    /// The project's id.
+    pub project: String,
+    /// The pull request's branch, to make the worktree on.
+    pub branch: String,
+    /// What the worktree's agent is told.
+    pub prompt: String,
+}
+
+/// The oldest pull request whose comments a phone asked this window to hand
+/// to an agent in a worktree made on its branch.
+pub fn take_phone_pull_request() -> Option<PhonePullRequest> {
+    let mut asked = client::PHONE_PULL_REQUESTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    (!asked.is_empty()).then(|| asked.remove(0))
+}
+
 /// Answers the host's waiting phone once its failed checks reached an agent,
 /// or says why the window could not start one.
 pub fn finish_phone_fix_checks(req: u64, error: Option<String>) {
@@ -820,6 +843,17 @@ pub fn take_phone_wake() -> Option<(u64, String)> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     (!asked.is_empty()).then(|| asked.remove(0))
+}
+
+/// The worktrees phones opened, or opened the pull request of, since the
+/// window last looked, by id: their projects' pull requests are read every
+/// minute for a while.
+pub fn take_phone_looks() -> Vec<String> {
+    std::mem::take(
+        &mut *client::PHONE_LOOKS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    )
 }
 
 /// Tells the host's waiting phone why an asleep tab stays asleep. A wake

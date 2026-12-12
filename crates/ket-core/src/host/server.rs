@@ -26,6 +26,7 @@ use crate::agent_status::{CancelSource, StatusStore};
 use crate::terminal::{LocalTerminal, OutputCursor, Since, StopOutcome, TerminalSize};
 use housekeeping::{forward_hooks, housekeeping, pass_on_hooks, send_hooks};
 
+mod hand_over;
 mod housekeeping;
 mod jobs;
 mod limits;
@@ -1151,6 +1152,19 @@ impl Host {
         }
     }
 
+    /// Tells every window a phone opened `worktree` or its pull request:
+    /// see [`Reply::PhoneLooked`].
+    pub(super) fn phone_looked(&self, worktree: &str) {
+        let Ok(frame) = wire::json(&Reply::PhoneLooked {
+            worktree: worktree.to_owned(),
+        }) else {
+            return;
+        };
+        for out in windows(&self.outs) {
+            out.send(&frame);
+        }
+    }
+
     /// Hands a phone's delete to one window, which deletes the worktree as
     /// its own dialog does and closes its terminals and tabs, and waits up to
     /// [`DELETE_WAIT`] for it to say how that went.
@@ -1301,34 +1315,11 @@ impl Host {
         let Some(out) = self.window_for(&worktree) else {
             return Handed::Failed("open ket on your Mac to fix checks from here".into());
         };
-        let req = self.next_fix_checks.fetch_add(1, Ordering::Relaxed);
-        let (sender, receiver) = mpsc::channel();
-        lock(&self.fix_checks_waiting).insert(req, (out.clone(), sender));
-        if !out.reply(&Reply::FixChecks {
+        self.hand(&out, |req| Reply::FixChecks {
             req,
             worktree,
             prompt,
-        }) {
-            lock(&self.fix_checks_waiting).remove(&req);
-            return Handed::Failed("the ket window closed before it could take the checks".into());
-        }
-        let deadline = Instant::now() + FIX_CHECKS_WAIT;
-        let handed = loop {
-            match receiver.recv_timeout(FIX_CHECKS_LOOK) {
-                Ok(Ok(())) => break Handed::Given,
-                Ok(Err(why)) => break Handed::Failed(why),
-                // Gone, its agent most likely with it.
-                Err(_) if !out.alive.load(Ordering::Acquire) => {
-                    break Handed::Failed(
-                        "the ket window closed before the agent took the checks".into(),
-                    );
-                }
-                Err(_) if Instant::now() >= deadline => break Handed::Starting,
-                Err(_) => {}
-            }
-        };
-        lock(&self.fix_checks_waiting).remove(&req);
-        handed
+        })
     }
 
     /// Delivers `from`'s answer to the phone's waiting request, when `from`

@@ -7,7 +7,7 @@
 import { StyleSheet, Text } from 'react-native';
 
 import { Prose } from './ui';
-import { font, t } from '../lib/theme';
+import { font, scaled, t } from '../lib/theme';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -40,6 +40,6 @@ export function ChatStart({ at, now }: { at: number; now: number }) {
 }
 
 const styles = StyleSheet.create({
-  line: { textAlign: 'center', fontSize: 11.5, color: t.dim, paddingTop: 4, paddingBottom: 2 },
+  line: { textAlign: 'center', fontSize: scaled(11.5), color: t.dim, paddingTop: 4, paddingBottom: 2 },
   day: { fontFamily: font.proseSemibold, color: t.text },
 });

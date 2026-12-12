@@ -5,7 +5,7 @@
 import type { Risk } from '@ket/remote';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { font, t, tint } from '../lib/theme';
+import { font, scaled, t, tint } from '../lib/theme';
 
 const COLOUR: Record<string, string> = { low: t.running, medium: t.quotaWarm, high: t.failed };
 
@@ -36,6 +36,6 @@ const styles = StyleSheet.create({
     borderRadius: 11,
     paddingHorizontal: 8,
   },
-  level: { fontFamily: font.chromeMedium, fontSize: 11.5 },
-  beta: { fontFamily: font.chrome, fontSize: 10, color: t.faint },
+  level: { fontFamily: font.chromeMedium, fontSize: scaled(11.5) },
+  beta: { fontFamily: font.chrome, fontSize: scaled(10), color: t.faint },
 });

@@ -1,8 +1,9 @@
 // Settings: ket's own head — its mark and name over the version — and Pair
 // across from it, then a row for each part of the settings, saying how it is
 // set, each opening a screen of its own as iOS Settings does: the desktops
-// this phone is paired with, which notices it shows, the app lock, and
-// About. Blackout hours a Mac has set show here too, for as long as it has.
+// this phone is paired with, which notices it shows, the app lock, the text
+// size, and About. Blackout hours a Mac has set show here too, for as long
+// as it has.
 
 import { Activity } from '@ket/remote';
 import { router } from 'expo-router';
@@ -10,7 +11,7 @@ import { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { startLabel } from '../../components/AutomationsSheet';
-import { Bell, BrandMark, Desktop, FaceScan, Moon, Padlock, Plus } from '../../components/icons';
+import { Bell, BrandMark, Desktop, FaceScan, Moon, Padlock, Plus, TextSize } from '../../components/icons';
 import {
   Button,
   CardNote,
@@ -31,6 +32,7 @@ import { useHosts, useHostStates } from '../../lib/hosts';
 import { LOCK_AFTER, biometry, useLock } from '../../lib/lock';
 import { NOTICES } from '../../lib/notice-kinds';
 import { useNotices } from '../../lib/notices';
+import { textSize } from '../../lib/text-size';
 import { t } from '../../lib/theme';
 import { build, version } from '../../lib/version';
 
@@ -135,6 +137,20 @@ export default function Settings() {
             title="Security"
             detail={lock.on ? [kind ?? 'PIN', locking].filter(Boolean).join(' · ') : 'App lock off'}
             onPress={() => router.push('/settings/security')}
+          />
+        </RuledCard>
+        <RuledCard>
+          <Row
+            ruled
+            chevron
+            mark={
+              <Tile>
+                <TextSize size={GLYPH} color={t.dim} weight={2} />
+              </Tile>
+            }
+            title="Text size"
+            detail={textSize.label}
+            onPress={() => router.push('/settings/text')}
           />
         </RuledCard>
         {blackout.hours.length > 0 ? (

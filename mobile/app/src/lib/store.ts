@@ -19,6 +19,7 @@ const hostEntry = (id: string) => `ket.host.${id}`;
 const DESKTOP = 'ket.desktop';
 const NOTIFY = 'ket.notify';
 const LOCK = 'ket.lock';
+const MERGE_WAYS = 'ket.mergeways';
 const collapsedEntry = (host: string) => `ket.collapsed.${host}`;
 const lastWorkEntry = (host: string) => `ket.lastwork.${host}`;
 const hiddenEntry = (host: string) => `ket.hidden.${host}`;
@@ -213,6 +214,17 @@ export async function savePinnedProjects(host: string, projects: string[]): Prom
 
 export async function getPinnedProjects(host: string): Promise<string[]> {
   return JSON.parse((await get(pinnedEntry(host))) ?? '[]') as string[];
+}
+
+/** How each repository's pull requests merge from this phone at one press,
+ * by `owner/name`: the phone's own, whichever desktop it merges through —
+ * see lib/merge-ways.ts. */
+export async function getMergeWays(): Promise<Record<string, string>> {
+  return JSON.parse((await get(MERGE_WAYS)) ?? '{}') as Record<string, string>;
+}
+
+export async function saveMergeWays(ways: Record<string, string>): Promise<void> {
+  await set(MERGE_WAYS, JSON.stringify(ways));
 }
 
 /** The project and agent New task last started work with on a desktop, so the

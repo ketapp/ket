@@ -42,7 +42,7 @@ use crate::ui::dialog::{card, centered, close};
 use crate::ui::group::{button_group, segment};
 use crate::ui::icon::{Icon, sized_icon};
 use crate::ui::menu::{MenuEntry, MenuItem, MenuKey, OpenMenu, dropdown};
-use crate::ui::row::block_row;
+use crate::ui::row::block_row_washed;
 use crate::ui::toast::Tone;
 use crate::ui::toggle::switch;
 
@@ -653,57 +653,59 @@ impl Shell {
             // The mark of what runs, then three lines: the name, how often
             // and whose, and the next start. On the dialog's float the row
             // steps lighter, where the sidebar's steps darker than its card.
-            list =
-                list.child(
-                    block_row(("automation-row", at), selected, t)
-                        .flex_row()
-                        .items_start()
-                        .gap(px(10.0))
-                        .pl(px(12.0))
-                        .pr(px(10.0))
-                        .py(px(9.0))
-                        .when(selected, |el| el.bg(paint(t.selection)))
-                        .when(!selected, |el| {
-                            el.hover(|style| style.bg(alpha(paint(t.selection), 0.5)))
-                        })
-                        .child(mark_well(task_mark(automation, px(15.0), t), px(28.0), t))
+            list = list.child(
+                block_row_washed(
+                    ("automation-row", at),
+                    selected,
+                    t.marker,
+                    alpha(paint(t.selection), 0.5),
+                    t,
+                )
+                .flex_row()
+                .items_start()
+                .gap(px(10.0))
+                .pl(px(12.0))
+                .pr(px(10.0))
+                .py(px(9.0))
+                .when(selected, |el| el.bg(paint(t.selection)))
+                .child(mark_well(task_mark(automation, px(15.0), t), px(28.0), t))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.0))
                         .child(
                             div()
-                                .flex_1()
-                                .min_w_0()
                                 .flex()
-                                .flex_col()
-                                .gap(px(3.0))
+                                .items_center()
+                                .gap(px(8.0))
                                 .child(
                                     div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(8.0))
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .text_size(px(13.0))
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .text_color(ink)
-                                                .truncate()
-                                                .child(automation.name.clone()),
-                                        )
-                                        .children(last.map(|colour| {
-                                            status_dot(colour, Motion::Still, px(7.0))
-                                        })),
+                                        .flex_1()
+                                        .min_w_0()
+                                        .text_size(px(13.0))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(ink)
+                                        .truncate()
+                                        .child(automation.name.clone()),
                                 )
-                                .child(caption(detail(automation, &project), t).truncate())
-                                .child(caption(when, t).truncate()),
+                                .children(
+                                    last.map(|colour| status_dot(colour, Motion::Still, px(7.0))),
+                                ),
                         )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(dialog) = this.automations.as_mut() {
-                                dialog.selected = Some(id.clone());
-                                dialog.confirming_delete = false;
-                            }
-                            cx.notify();
-                        })),
-                );
+                        .child(caption(detail(automation, &project), t).truncate())
+                        .child(caption(when, t).truncate()),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(dialog) = this.automations.as_mut() {
+                        dialog.selected = Some(id.clone());
+                        dialog.confirming_delete = false;
+                    }
+                    cx.notify();
+                })),
+            );
         }
         if rows.is_empty() {
             list = list.child(

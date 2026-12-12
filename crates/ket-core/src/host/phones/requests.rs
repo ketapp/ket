@@ -13,9 +13,11 @@ use ket_remote::proto::{self, envelope::Payload};
 use super::backlog::{backlog_from_phone, edit_from_phone, start_note_from_phone};
 use super::conversation::{agent_session_from_phone, conversation_from_phone};
 use super::keys::{OFFER_FOCUS, answer_on_screen, answers_offer, is_interrupt};
+use super::pull_lists::{diff_from_phone, list_from_phone};
 use super::pulls::{
-    PrAction, address_comments_from_phone, draft_from_phone, file_change, fix_checks_from_phone,
-    open_pull_request_from_phone, review_from_phone, start_pr_action,
+    PrAction, PrNamed, address_comments_from_phone, address_pull_request_from_phone,
+    draft_from_phone, file_change, fix_checks_from_phone, open_pull_request_from_phone,
+    page_from_phone, review_from_phone, start_pr_action,
 };
 use super::session::{Phone, pump};
 use super::typing::{Typed, as_typed};
@@ -183,7 +185,9 @@ pub(super) fn handle(
             | Payload::UpdatePullRequest(_)
             | Payload::ReadyPullRequest(_)
             | Payload::ReopenPullRequest(_)
+            | Payload::ReviewPullRequest(_)
             | Payload::AddressComments(_)
+            | Payload::AddressPullRequestComments(_)
             | Payload::PinWorktree(_)
             | Payload::RenameWorktree(_)
             | Payload::DeleteWorktree(_)
@@ -257,7 +261,9 @@ pub(super) fn handle(
             | Payload::UpdatePullRequest(_)
             | Payload::ReadyPullRequest(_)
             | Payload::ReopenPullRequest(_)
+            | Payload::ReviewPullRequest(_)
             | Payload::AddressComments(_)
+            | Payload::AddressPullRequestComments(_)
             | Payload::DeleteWorktree(_)
             | Payload::WakeTerminal(_)
             | Payload::StartFresh(_)
@@ -288,6 +294,10 @@ fn expensive_cost(payload: &Payload) -> Option<u32> {
         Payload::OpenAgentSession(_) => Some(2),
         // `git status` in the worktree and the backlog read from disk.
         Payload::GetPullRequestDraft(_) => Some(3),
+        // GitHub asked twice on the desktop.
+        Payload::GetPullRequest(_) => Some(3),
+        // GitHub asked once for each project named, and once for the diff.
+        Payload::ListPullRequests(_) | Payload::GetPullRequestDiff(_) => Some(3),
         // Each reads the failed jobs' logs from GitHub on the desktop.
         // Opening a pull request commits, pushes and asks GitHub twice.
         Payload::StartWork(_)
@@ -300,7 +310,9 @@ fn expensive_cost(payload: &Payload) -> Option<u32> {
         | Payload::UpdatePullRequest(_)
         | Payload::ReadyPullRequest(_)
         | Payload::ReopenPullRequest(_)
-        | Payload::AddressComments(_) => Some(10),
+        | Payload::ReviewPullRequest(_)
+        | Payload::AddressComments(_)
+        | Payload::AddressPullRequestComments(_) => Some(10),
         // A delete walks the checkout and asks git twice.
         Payload::DeleteWorktree(_) => Some(10),
         // Resumes an agent on the desktop.
@@ -338,12 +350,17 @@ fn payload_name(payload: &Payload) -> &'static str {
         Payload::SendFiles(_) => "send_files",
         Payload::SendReview(_) => "send_review",
         Payload::GetPullRequestDraft(_) => "get_pull_request_draft",
+        Payload::GetPullRequest(_) => "get_pull_request",
+        Payload::ListPullRequests(_) => "list_pull_requests",
+        Payload::GetPullRequestDiff(_) => "get_pull_request_diff",
         Payload::OpenPullRequest(_) => "open_pull_request",
         Payload::MergePullRequest(_) => "merge_pull_request",
         Payload::UpdatePullRequest(_) => "update_pull_request",
         Payload::ReadyPullRequest(_) => "ready_pull_request",
         Payload::ReopenPullRequest(_) => "reopen_pull_request",
+        Payload::ReviewPullRequest(_) => "review_pull_request",
         Payload::AddressComments(_) => "address_comments",
+        Payload::AddressPullRequestComments(_) => "address_pull_request_comments",
         Payload::PinWorktree(_) => "pin_worktree",
         Payload::RenameWorktree(_) => "rename_worktree",
         Payload::GetAutomations(_) => "get_automations",
@@ -391,7 +408,10 @@ fn apply(
         | Payload::UpdatePullRequest(_)
         | Payload::ReadyPullRequest(_)
         | Payload::ReopenPullRequest(_)
+        | Payload::ReviewPullRequest(_)
         | Payload::AddressComments(_)
+        // A worktree made for a pull request's branch, too.
+        | Payload::AddressPullRequestComments(_)
         // A worktree's place and name in the sidebar, and the worktree
         // itself.
         | Payload::PinWorktree(_)
@@ -719,6 +739,9 @@ fn apply(
         Payload::EditBacklog(edit) => edit_from_phone(phone, id, edit),
         Payload::StartNote(start) => start_note_from_phone(host, phone, id, start),
         Payload::GetChanges(ask) => {
+            // A phone on a worktree's screen: its pull request's checks are
+            // worth reading every minute while it looks.
+            host.phone_looked(&ask.worktree_id);
             let places = phone.phones.places();
             let reply = match places.get(&ask.worktree_id) {
                 Some(place) => match crate::review::changes(&place.path, place.base.as_deref()) {
@@ -772,6 +795,14 @@ fn apply(
         Payload::FixChecks(fix) => fix_checks_from_phone(host, phone, request, feed, id, fix),
         Payload::SendReview(review) => review_from_phone(host, phone, request, feed, id, review),
         Payload::GetPullRequestDraft(ask) => draft_from_phone(phone, id, ask),
+        Payload::GetPullRequest(ask) => {
+            if !ask.worktree_id.is_empty() {
+                host.phone_looked(&ask.worktree_id);
+            }
+            page_from_phone(host, phone, feed, id, ask)
+        }
+        Payload::ListPullRequests(ask) => list_from_phone(host, phone, feed, id, ask),
+        Payload::GetPullRequestDiff(ask) => diff_from_phone(feed, id, ask),
         Payload::OpenPullRequest(open) => {
             open_pull_request_from_phone(host, phone, request, feed, id, open)
         }
@@ -781,7 +812,12 @@ fn apply(
             request,
             feed,
             id,
-            &merge.worktree_id,
+            &PrNamed {
+                worktree: &merge.worktree_id,
+                project: &merge.project_id,
+                number: merge.number,
+                repo: &merge.repo,
+            },
             PrAction::Merge(merge.method),
         ),
         Payload::UpdatePullRequest(update) => start_pr_action(
@@ -790,7 +826,12 @@ fn apply(
             request,
             feed,
             id,
-            &update.worktree_id,
+            &PrNamed {
+                worktree: &update.worktree_id,
+                project: &update.project_id,
+                number: update.number,
+                repo: &update.repo,
+            },
             PrAction::Update,
         ),
         Payload::ReadyPullRequest(ready) => start_pr_action(
@@ -799,7 +840,12 @@ fn apply(
             request,
             feed,
             id,
-            &ready.worktree_id,
+            &PrNamed {
+                worktree: &ready.worktree_id,
+                project: &ready.project_id,
+                number: ready.number,
+                repo: &ready.repo,
+            },
             PrAction::Ready,
         ),
         Payload::ReopenPullRequest(reopen) => start_pr_action(
@@ -808,11 +854,48 @@ fn apply(
             request,
             feed,
             id,
-            &reopen.worktree_id,
+            &PrNamed {
+                worktree: &reopen.worktree_id,
+                project: &reopen.project_id,
+                number: reopen.number,
+                repo: &reopen.repo,
+            },
             PrAction::Reopen,
         ),
+        Payload::ReviewPullRequest(review) => {
+            use proto::pull_request_review::Verdict as Said;
+            let verdict = match Said::try_from(review.verdict) {
+                Ok(Said::Commented) => crate::github::Verdict::Commented,
+                Ok(Said::Approved) => crate::github::Verdict::Approved,
+                Ok(Said::ChangesRequested) => crate::github::Verdict::ChangesRequested,
+                Ok(Said::Dismissed) | Err(_) => {
+                    return Some(error(
+                        id,
+                        proto::ErrorCode::Unspecified,
+                        "a review comments, approves or asks for changes",
+                    ));
+                }
+            };
+            start_pr_action(
+                host,
+                phone,
+                request,
+                feed,
+                id,
+                &PrNamed {
+                    worktree: &review.worktree_id,
+                    project: &review.project_id,
+                    number: review.number,
+                    repo: &review.repo,
+                },
+                PrAction::Review(verdict, review.body.clone()),
+            )
+        }
         Payload::AddressComments(ask) => {
             address_comments_from_phone(host, phone, request, feed, id, &ask.worktree_id)
+        }
+        Payload::AddressPullRequestComments(named) => {
+            address_pull_request_from_phone(host, phone, request, feed, id, named)
         }
         Payload::PinWorktree(pin) => pin_from_phone(host, phone, id, pin),
         Payload::RenameWorktree(rename) => rename_from_phone(host, phone, id, rename),

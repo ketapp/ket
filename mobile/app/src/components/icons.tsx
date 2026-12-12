@@ -481,6 +481,22 @@ export const ChevronDown = (p: IconProps) => (
 );
 
 /** Dismiss. */
+/** A commit: a dot on its line. */
+export const Commit = (p: IconProps) => (
+  <Stroke {...p}>
+    <Circle cx={12} cy={12} r={3} />
+    <Path d="M3 12h6M15 12h6" />
+  </Stroke>
+);
+
+/** Whoever reviews: a head and shoulders, in the review's colour. */
+export const Reviewer = (p: IconProps) => (
+  <Stroke {...p}>
+    <Circle cx={12} cy={8} r={3.5} />
+    <Path d="M5 20c.9-3.6 3.7-5.5 7-5.5s6.1 1.9 7 5.5" />
+  </Stroke>
+);
+
 export const Close = (p: IconProps) => (
   <Stroke {...p}>
     <Path d="M18 6 6 18M6 6l12 12" />
@@ -559,6 +575,16 @@ export const Info = (p: IconProps) => (
     <Circle cx={12} cy={12} r={9} />
     <Path d="M12 8v4.5" />
     <Path d="M12 16h.01" />
+  </Stroke>
+);
+
+/** Text size: a large A beside a small one. */
+export const TextSize = (p: IconProps) => (
+  <Stroke {...p}>
+    <Path d="m3 17 4.5-10 4.5 10" />
+    <Path d="M4.5 13.5h6" />
+    <Path d="M15.5 17v-3a2.5 2.5 0 0 1 5 0v3" />
+    <Path d="M15.5 15h5" />
   </Stroke>
 );
 
@@ -659,6 +685,35 @@ export const Merge = (p: IconProps) => (
     <Circle cx={6} cy={18.5} r={2} />
     <Circle cx={18} cy={12} r={2} />
     <Path d="M6 7.5v9M6 7.5c0 3 3 4.5 10 4.5" />
+  </Stroke>
+);
+
+/** Squash and merge: three commits drawn into one. */
+export const Squash = (p: IconProps) => (
+  <Stroke {...p}>
+    <Circle cx={5} cy={5} r={1.8} />
+    <Circle cx={5} cy={12} r={1.8} />
+    <Circle cx={5} cy={19} r={1.8} />
+    <Path d="M7 5.5c4 0 5.5 3 8 6M7 12h8M7 18.5c4 0 5.5-3 8-6" />
+    <Circle cx={18.5} cy={12} r={2.4} fill={p.color ?? t.dim} />
+  </Stroke>
+);
+
+/** Rebase and merge: a branch's commits set down again on its base. */
+export const Rebase = (p: IconProps) => (
+  <Stroke {...p}>
+    <Path d="M6 3v12.8" />
+    <Circle cx={6} cy={18} r={2.2} />
+    <Circle cx={17} cy={6} r={2.2} />
+    <Circle cx={17} cy={13} r={2.2} />
+    <Path d="M8.2 18c5 0 8.8-1.2 8.8-2.8M17 8.2v2.6" />
+  </Stroke>
+);
+
+/** Up: what opens above. */
+export const ChevronUp = (p: IconProps) => (
+  <Stroke {...p}>
+    <Path d="m6 15 6-6 6 6" />
   </Stroke>
 );
 

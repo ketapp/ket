@@ -44,7 +44,7 @@ import { type PairedHost, useHeldHosts, useHostStates } from '../lib/hosts';
 import { useSplit } from '../lib/layout';
 import { isOver, limitKey, pickAgent, reopenLimitSheet, stoppedAt } from '../lib/limits';
 import { getDesktop, heldDesktop, saveDesktop } from '../lib/store';
-import { font, size, t } from '../lib/theme';
+import { font, scaled, size, t } from '../lib/theme';
 import {
   compactDuration,
   HEAT,
@@ -250,7 +250,7 @@ const styles = StyleSheet.create({
   // 9 under its line, on a track a step darker than the shared one.
   meter: { marginTop: 6, backgroundColor: t.hover },
   running: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  runningText: { fontFamily: font.chromeMedium, fontSize: 12, color: t.dim, fontVariant: ['tabular-nums'] },
+  runningText: { fontFamily: font.chromeMedium, fontSize: scaled(12), color: t.dim, fontVariant: ['tabular-nums'] },
   figure: { fontFamily: font.chromeSemibold, fontSize: size.body, color: t.text, fontVariant: ['tabular-nums'] },
   empty: { padding: 14 },
 });

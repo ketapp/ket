@@ -7,7 +7,7 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { READABLE_WIDTH, useSplit } from '../../lib/layout';
-import { font, size, t } from '../../lib/theme';
+import { font, scaled, size, t } from '../../lib/theme';
 import { PRESSED, surface, tinted } from './surface';
 import { Back, ChevronDown } from '../icons';
 import { IconButton } from './controls';
@@ -27,16 +27,13 @@ export function Screen({ children, style, full }: { children: ReactNode; style?:
   );
 }
 
-/** The strip along the top, on the desk: back, a title over a detail, actions.
- * `tabs` stands under the detail in the title's place — a {@link TabStrip} —
- * and the bar grows to hold it, Back lined up with the tabs. */
+/** The strip along the top, on the desk: back, a title over a detail, actions. */
 export function Bar({
   back,
   title,
   detail,
   detailColor,
   lead,
-  tabs,
   right,
 }: {
   back?: boolean;
@@ -44,7 +41,6 @@ export function Bar({
   detail?: ReactNode;
   detailColor?: string;
   lead?: ReactNode;
-  tabs?: ReactNode;
   right?: ReactNode;
 }) {
   // Beside the sidebar, the first screen of what was picked there has
@@ -52,7 +48,7 @@ export function Bar({
   const split = useSplit();
   const backable = back && !(split && !router.canGoBack());
   return (
-    <View style={[styles.bar, tabs ? styles.barTabs : null]}>
+    <View style={styles.bar}>
       {backable ? (
         <IconButton label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} style={styles.back}>
           <Back size={20} color={t.text} />
@@ -70,7 +66,6 @@ export function Bar({
             {title}
           </Text>
         ) : null}
-        {tabs ? <View style={styles.barTabStrip}>{tabs}</View> : null}
       </View>
       {right}
     </View>
@@ -277,13 +272,10 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: size.gutter,
   },
-  // Back and the tabs share a bottom edge, both 40 tall, so they line up.
-  barTabs: { alignItems: 'flex-end', paddingBottom: 6 },
-  barTabStrip: { marginTop: 2 },
   back: { marginLeft: -6 },
   barText: { flex: 1, minWidth: 0, gap: 1 },
   barTitle: { fontFamily: font.proseSemibold, fontSize: size.value, color: t.text },
-  barDetail: { fontFamily: font.prose, fontSize: 12, color: t.dim },
+  barDetail: { fontFamily: font.prose, fontSize: scaled(12), color: t.dim },
   card: { borderRadius: size.radiusCard, overflow: 'hidden' },
   // The title and the line under it, and the action across from them, at the
   // desk's edge.
@@ -293,8 +285,8 @@ const styles = StyleSheet.create({
   mastText: { flexShrink: 1, minWidth: 0, gap: 3 },
   mastTitleRow: { alignSelf: 'flex-start', maxWidth: '100%', flexDirection: 'row', alignItems: 'center', gap: 7 },
   mastMark: { marginRight: 2 },
-  mastTitle: { flexShrink: 1, fontFamily: font.proseSemibold, fontSize: 22, lineHeight: 28, letterSpacing: -0.3, color: t.text },
-  cardNote: { marginTop: 8, paddingHorizontal: 4, fontFamily: font.prose, fontSize: size.detail, lineHeight: 18, color: t.faint },
+  mastTitle: { flexShrink: 1, fontFamily: font.proseSemibold, fontSize: scaled(22), lineHeight: scaled(28), letterSpacing: -0.3, color: t.text },
+  cardNote: { marginTop: 8, paddingHorizontal: 4, fontFamily: font.prose, fontSize: size.detail, lineHeight: scaled(18), color: t.faint },
   cardNoteRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 8, paddingHorizontal: 4 },
   cardNoteIcon: { marginTop: 3 },
   cardNoteText: { flex: 1, marginTop: 0, paddingHorizontal: 0 },
@@ -313,10 +305,10 @@ const styles = StyleSheet.create({
   headingWithAction: { paddingTop: 7, paddingBottom: 7, paddingRight: 0 },
   headingText: { fontFamily: font.proseMedium, fontSize: size.detail, color: t.dim },
   figure: { gap: 3, minWidth: 0 },
-  figureLabel: { fontFamily: font.prose, fontSize: 12, color: t.dim },
+  figureLabel: { fontFamily: font.prose, fontSize: scaled(12), color: t.dim },
   figureValue: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   value: { fontFamily: font.chromeMedium, fontSize: size.value, color: t.text },
-  prose: { fontFamily: font.prose, fontSize: size.label, lineHeight: 19, color: t.dim },
+  prose: { fontFamily: font.prose, fontSize: size.label, lineHeight: scaled(19), color: t.dim },
   banner: { borderRadius: size.radiusCard, padding: 12, gap: 10 },
   empty: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 28, paddingBottom: 40 },
   emptyMark: {

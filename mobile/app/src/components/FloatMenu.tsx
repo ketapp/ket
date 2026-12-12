@@ -15,6 +15,9 @@
 // Either way it grows from the corner nearest what opened it, past the mark
 // and back, its rows coming up a beat apart, and drops away faster. Every
 // duration follows Reduce Motion.
+//
+// A third way in, `ButtonMenu`, for a foot's button whose press needs a
+// choice first: over the screen, the button itself grows up into the card.
 
 import { createContext, type ReactNode, useContext, useEffect, useEffectEvent, useState } from 'react';
 import {
@@ -33,6 +36,7 @@ import {
 } from 'react-native';
 import Animated, {
   Easing,
+  interpolateColor,
   ReduceMotion,
   type SharedValue,
   useAnimatedStyle,
@@ -43,7 +47,9 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCovered } from '../lib/blackout';
-import { font, size, t, tint } from '../lib/theme';
+import { font, scaled, size, t, tint } from '../lib/theme';
+import { Check, ChevronUp } from './icons';
+import { Toggle } from './ui/controls';
 import { PRESSED, surface } from './ui/surface';
 
 /** Where something is on the screen, as `measureInWindow` reports it. */
@@ -437,6 +443,185 @@ export function SheetMenu({
   );
 }
 
+/** A button grown into its menu: out a little past the mark and back. */
+const GROW = Easing.bezier(0.2, 0.9, 0.3, 1.04);
+const GROW_MS = 420;
+/** The rows wait for the card to be most of the way there. */
+const ROWS_AFTER_MS = 170;
+/** Folding back into the button, or into the capsule a choice starts. */
+const FOLD_MS = 300;
+/** How long a choice shows chosen before the card folds. */
+const CHOSEN_MS = 180;
+/** A grown card's corners, a step rounder than a menu's. */
+const GROWN_RADIUS = 14;
+
+/**
+ * A menu that grows out of the button that opens it, over the screen: the
+ * button rises into the card across `landing`'s width, its fill turning into
+ * the card's, and the rows come up as other menus' do. Shut, it folds back
+ * into the button. A choice shows chosen, then folds the card into a capsule
+ * across `landing`, where what the choice starts takes the button's place,
+ * running the item's own press as it goes. Drawn while its caller keeps it
+ * mounted, from an opening until `onGone`: the button hides meanwhile.
+ */
+export function ButtonMenu({
+  open,
+  onClose,
+  onGone,
+  anchor,
+  landing,
+  label,
+  face,
+  sections,
+  setting,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** It has folded away: unmount it, and show the button again. */
+  onGone: () => void;
+  /** The button, on the screen. */
+  anchor: Place;
+  /** The button's row, the whole width it grows across. */
+  landing: Place;
+  label: string;
+  /** What the button says, drawn on its fill as it starts to grow. `more`
+   * when it has a chevron at its end — see Button. */
+  face: { title: string; icon?: ReactNode; more?: boolean };
+  sections: MenuSection[];
+  /** A switch under the rows, past a rule, for how a choice is taken. */
+  setting?: { label: string; detail?: string; on: boolean; onChange: (on: boolean) => void };
+}) {
+  const insets = useSafeAreaInsets();
+  const covered = useCovered();
+  const [height, setHeight] = useState(0);
+  const [ready, setReady] = useState(false);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const grow = useSharedValue(0);
+  const land = useSharedValue(0);
+  const dim = useSharedValue(0);
+  const words = useSharedValue(0);
+
+  const measured = height > 0;
+  useEffect(() => {
+    if (!open || !measured) return;
+    grow.set(withTiming(1, timing(GROW_MS, GROW)));
+    dim.set(withTiming(1, timing(220)));
+    words.set(withDelay(ROWS_AFTER_MS, withTiming(1, timing(160))));
+    const rows = setTimeout(() => setReady(true), ROWS_AFTER_MS);
+    return () => clearTimeout(rows);
+  }, [open, measured, grow, dim, words]);
+  const gone = useEffectEvent(onGone);
+  useEffect(() => {
+    if (open) return;
+    words.set(withTiming(0, timing(90)));
+    dim.set(withTiming(0, timing(FOLD_MS)));
+    if (chosen) land.set(withTiming(1, timing(FOLD_MS)));
+    else grow.set(withTiming(0, timing(FOLD_MS)));
+    const away = setTimeout(() => gone(), FOLD_MS);
+    return () => clearTimeout(away);
+  }, [open, chosen, grow, land, dim, words]);
+  // Over the screen is over a blackout's cover too, as OverScreen's.
+  const taken = useEffectEvent(() => {
+    if (open) onClose();
+  });
+  useEffect(() => {
+    if (covered) taken();
+  }, [covered, open]);
+
+  // Grown, it stands on the button's foot; never past the top of the screen.
+  const foot = anchor.y + anchor.height;
+  const tall = Math.min(height + 2, foot - insets.top - EDGE);
+  const card = { x: landing.x, y: foot - tall, width: landing.width, height: tall };
+  const capsule = { x: landing.x, y: anchor.y, width: landing.width, height: anchor.height };
+  const shape = useAnimatedStyle(() => {
+    const g = grow.get();
+    const l = land.get();
+    const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+    const at = (a: number, b: number, c: number) => mix(mix(a, b, g), c, l);
+    const fill = l > 0 ? [surface.float.backgroundColor, t.accent] : [t.accent, surface.float.backgroundColor];
+    const edge = l > 0 ? [surface.float.borderColor, t.accent] : [t.accent, surface.float.borderColor];
+    return {
+      left: at(anchor.x, card.x, capsule.x),
+      top: at(anchor.y, card.y, capsule.y),
+      width: at(anchor.width, card.width, capsule.width),
+      height: at(anchor.height, card.height, capsule.height),
+      borderRadius: at(size.radius, GROWN_RADIUS, size.control / 2),
+      backgroundColor: interpolateColor(l > 0 ? l : g, [0, 1], fill),
+      borderColor: interpolateColor(l > 0 ? l : g, [0, 1], edge),
+      shadowOpacity: 0.55 * g * (1 - l),
+    };
+  });
+  // The button's words go first; a choice's capsule is left bare for what
+  // takes its place.
+  const faceShown = useAnimatedStyle(() => ({ opacity: land.get() > 0 ? 0 : Math.max(0, 1 - grow.get() * 4) }));
+  const shown = useAnimatedStyle(() => ({ opacity: words.get() }));
+  const scrim = useAnimatedStyle(() => ({ opacity: dim.get() }));
+
+  const choose = (item: MenuItem) => {
+    if (chosen) return;
+    setChosen(item.key);
+    setTimeout(() => item.onPress(), CHOSEN_MS);
+  };
+  const marked = sections.map((section) => ({
+    ...section,
+    items: section.items.map((item) =>
+      chosen === null ? item : { ...item, selected: item.key === chosen, icon: item.key === chosen ? <Check size={16} color={t.text} /> : undefined },
+    ),
+  }));
+  const rows = sections.reduce((sum, section) => sum + section.items.length, 0);
+
+  return (
+    <Modal transparent visible={!covered} animationType="none" onRequestClose={onClose} statusBarTranslucent>
+      <Animated.View style={[styles.scrim, scrim]}>
+        <Pressable accessibilityLabel="Close menu" onPress={onClose} style={StyleSheet.absoluteFill} />
+      </Animated.View>
+      <Animated.View accessibilityRole="menu" accessibilityLabel={label} style={[styles.grown, shape]}>
+        <Animated.View pointerEvents="none" style={[styles.face, { height: anchor.height }, faceShown]}>
+          <View style={styles.faceWords}>
+            {face.icon}
+            <Text style={styles.faceText} numberOfLines={1}>
+              {face.title}
+            </Text>
+          </View>
+          {face.more ? (
+            <>
+              <View style={styles.faceRule} />
+              <View style={styles.faceMore}>
+                <ChevronUp size={16} color={t.onAccent} weight={2.4} />
+              </View>
+            </>
+          ) : null}
+        </Animated.View>
+        <Animated.View
+          pointerEvents={open && ready ? 'auto' : 'none'}
+          onLayout={(e) => setHeight(e.nativeEvent.layout.height)}
+          style={[styles.grownBody, { width: card.width - 2 }, shown]}
+        >
+          <Opened.Provider value={{ fresh: true, ready }}>
+            <MenuList sections={marked} onChoose={choose} maxHeight={foot - insets.top - EDGE - (setting ? scaled(72) : 0)} />
+            {setting ? (
+              <View style={styles.setting}>
+                <View style={styles.rule} />
+                <Stagger index={rows}>
+                  <View style={styles.item}>
+                    <View style={styles.words}>
+                      <Text style={styles.label} numberOfLines={1}>
+                        {setting.label}
+                      </Text>
+                      {setting.detail ? <Text style={styles.detail}>{setting.detail}</Text> : null}
+                    </View>
+                    <Toggle on={setting.on} onChange={setting.onChange} label={setting.label} />
+                  </View>
+                </Stagger>
+              </View>
+            ) : null}
+          </Opened.Provider>
+        </Animated.View>
+      </Animated.View>
+    </Modal>
+  );
+}
+
 const styles = StyleSheet.create({
   sheetMenu: { position: 'absolute' },
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: tint(t.backdrop, 0.72) },
@@ -458,12 +643,29 @@ const styles = StyleSheet.create({
     shadowRadius: 20,
     shadowOffset: { width: 0, height: 12 },
   },
+  // A button grown into its menu: the card's edge and shadow, placed and
+  // filled frame by frame; what it holds stands on its foot.
+  grown: {
+    position: 'absolute',
+    overflow: 'hidden',
+    borderWidth: 1,
+    shadowColor: '#000',
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 12 },
+  },
+  grownBody: { position: 'absolute', left: 0, bottom: 0 },
+  face: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', alignItems: 'center' },
+  faceWords: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  faceText: { fontFamily: font.proseSemibold, fontSize: size.body, color: t.onAccent },
+  faceRule: { width: 1, alignSelf: 'stretch', marginVertical: 10, backgroundColor: tint(t.onAccent, 0.2) },
+  faceMore: { width: size.control, alignItems: 'center', justifyContent: 'center' },
+  setting: { paddingHorizontal: 6, paddingBottom: 6, marginTop: -6 },
   // Hung off the top of what holds it, over everything above.
   inline: { position: 'absolute', bottom: '100%', marginBottom: GAP, zIndex: 2 },
   catcher: { position: 'absolute', zIndex: 2 },
   list: { padding: 6 },
   rule: { height: 1, marginVertical: 6, marginHorizontal: 4, backgroundColor: t.border },
-  title: { paddingHorizontal: 10, paddingTop: 8, paddingBottom: 6, fontFamily: font.chromeMedium, fontSize: 11.5, color: t.dim },
+  title: { paddingHorizontal: 10, paddingTop: 8, paddingBottom: 6, fontFamily: font.chromeMedium, fontSize: scaled(11.5), color: t.dim },
   // A row grows with its detail line; it never clips it.
   item: {
     minHeight: size.control,
@@ -475,12 +677,12 @@ const styles = StyleSheet.create({
     borderRadius: size.radius,
   },
   words: { flex: 1, gap: 3 },
-  label: { fontFamily: font.prose, fontSize: 15, color: t.text },
+  label: { fontFamily: font.prose, fontSize: scaled(15), color: t.text },
   mono: { fontFamily: font.chrome, fontVariant: ['tabular-nums'] },
-  message: { fontFamily: font.prose, fontSize: size.label, lineHeight: 19, color: t.dim },
+  message: { fontFamily: font.prose, fontSize: size.label, lineHeight: scaled(19), color: t.dim },
   detailRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   dot: { width: 6, height: 6, borderRadius: 3 },
-  detail: { flexShrink: 1, fontFamily: font.prose, fontSize: size.detail, lineHeight: 17, color: t.dim },
+  detail: { flexShrink: 1, fontFamily: font.prose, fontSize: size.detail, lineHeight: scaled(17), color: t.dim },
   note: {
     marginTop: 6,
     marginHorizontal: 4,
@@ -492,7 +694,7 @@ const styles = StyleSheet.create({
     backgroundColor: t.card,
     fontFamily: font.chrome,
     fontSize: size.caption,
-    lineHeight: 16.5,
+    lineHeight: scaled(16.5),
     color: t.dim,
   },
 });

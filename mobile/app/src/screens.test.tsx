@@ -980,8 +980,9 @@ describe('work screens', () => {
     expect(view.getByText('skipped')).toBeTruthy();
     await fireEvent.press(view.getByText('clippy'));
     expect(open).toHaveBeenCalledWith('https://github.com/o/r/actions/runs/1/job/2');
-    // Beside the first thing to do, GitHub is just GitHub.
-    await fireEvent.press(view.getByText('GitHub'));
+    // GitHub waits in the bar's menu.
+    await fireEvent.press(view.getByLabelText('More'));
+    await fireEvent.press(await view.findByText('Open on GitHub'));
     expect(open).toHaveBeenCalledWith('https://github.com/o/r/pull/17');
     // One tap sends them, and the agent's conversation opens.
     await fireEvent.press(view.getByText('Fix checks with agent'));
@@ -1017,8 +1018,9 @@ describe('work screens', () => {
 
     mockHost = connection([project([tree('pr', 0, { pullRequest })])]);
     const old = await render(<Worktree />);
-    expect(old.getByText('Open on GitHub')).toBeTruthy();
     expect(old.queryByText('Fix checks with agent')).toBeNull();
+    await fireEvent.press(old.getByLabelText('More'));
+    expect(await old.findByText('Open on GitHub')).toBeTruthy();
     await old.unmount();
   });
 

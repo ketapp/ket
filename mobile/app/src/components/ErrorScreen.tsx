@@ -7,7 +7,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { Share, StyleSheet, Text, View } from 'react-native';
 import { readReports, recordError, reportText } from '../lib/crashes';
-import { font, size, t } from '../lib/theme';
+import { font, scaled, size, t } from '../lib/theme';
 import { Button, Card, Heading, Prose, Screen } from './ui';
 
 export function ErrorScreen({ error, retry }: ErrorBoundaryProps) {
@@ -43,7 +43,7 @@ export function ErrorScreen({ error, retry }: ErrorBoundaryProps) {
 const styles = StyleSheet.create({
   page: { flex: 1, justifyContent: 'center', padding: size.gutter },
   card: { padding: 14, gap: 10 },
-  prose: { fontSize: size.body, lineHeight: 20 },
-  message: { fontFamily: font.code, fontSize: size.detail, lineHeight: 18, color: t.dim },
+  prose: { fontSize: size.body, lineHeight: scaled(20) },
+  message: { fontFamily: font.code, fontSize: size.detail, lineHeight: scaled(18), color: t.dim },
   actions: { flexDirection: 'row', gap: 8, paddingTop: 4 },
 });

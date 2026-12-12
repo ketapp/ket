@@ -30,10 +30,11 @@ import { Track } from '../../../components/Track';
 import { Changes } from '../../../components/icons';
 import { Bar, Button, IconCluster, Prose, Screen } from '../../../components/ui';
 import { STARTING_FOR_MS } from '../../../lib/connection';
+import { copied } from '../../../lib/haptics';
 import { useHost, useHostState } from '../../../lib/hosts';
 import { type Seed, elapsed, firstLine, progressOf, segments, stageText } from '../../../lib/starting';
 import { Chat } from '../../session/[host]/[terminal]';
-import { font, messagePlaceholder, size, t } from '../../../lib/theme';
+import { font, messagePlaceholder, scaled, size, t } from '../../../lib/theme';
 import { surface } from '../../../components/ui/surface';
 
 export default function StartingTask() {
@@ -85,6 +86,7 @@ export default function StartingTask() {
   const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const copy = (text: string) => {
     void Clipboard.setStringAsync(text);
+    copied();
     setNote('Copied');
     setTimeout(() => setNote((shown) => (shown === 'Copied' ? '' : shown)), 1500);
   };
@@ -228,8 +230,8 @@ const styles = StyleSheet.create({
     paddingBottom: 11,
     color: t.text,
     fontFamily: font.prose,
-    fontSize: 15,
-    lineHeight: 21,
+    fontSize: scaled(15),
+    lineHeight: scaled(21),
     textAlignVertical: 'top',
   },
 });

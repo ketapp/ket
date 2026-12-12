@@ -11,6 +11,7 @@ import { StyleSheet, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { type Job, JobEnded_Outcome } from '@ket/remote';
 
+import { copied as copiedTap } from '../lib/haptics';
 import { compactDuration, useNow } from '../lib/usage';
 import { agentLabel, t } from '../lib/theme';
 import { Check, Close, Globe, Loader, Stop } from './icons';
@@ -122,6 +123,7 @@ export function JobsSheet({
   const copy = (job: Job) => {
     const key = keyOf(job);
     void Clipboard.setStringAsync(job.command);
+    copiedTap();
     setCopied(key);
     setTimeout(() => setCopied((shown) => (shown === key ? '' : shown)), 1500);
   };

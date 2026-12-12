@@ -2112,6 +2112,7 @@ impl Workspace {
         let at = github::Checkout {
             root: project.root.clone(),
             account: self.project_settings(&project.id)?.github_account,
+            repo: None,
             program: self.gh_program.clone(),
         };
 

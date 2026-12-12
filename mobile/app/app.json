@@ -16,7 +16,7 @@
       "icon": "./assets/ket.icon",
       "supportsTablet": true,
       "bundleIdentifier": "dev.ketapp.ket",
-      "buildNumber": "1",
+      "buildNumber": "2",
       "deploymentTarget": "17.0",
       "entitlements": {
         "keychain-access-groups": [
@@ -24,7 +24,7 @@
         ]
       },
       "config": {
-        "usesNonExemptEncryption": true
+        "usesNonExemptEncryption": false
       },
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "ket connects to your Mac over your Wi-Fi to show and control the agents running on it.",

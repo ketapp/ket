@@ -1,20 +1,84 @@
 // What holding a worktree offers, as the desktop's worktree menu has it: on
 // Worktrees, held on its row, and on the worktree's own screen, from its bar.
 
-import { PullRequestSummary_State, type WorktreeSummary } from '@ket/remote';
+import { type PullRequestSummary, PullRequestSummary_State, type WorktreeSummary } from '@ket/remote';
 import { router } from 'expo-router';
 import { type ComponentType, createElement } from 'react';
-import { Alert } from 'react-native';
+import { Alert, Linking } from 'react-native';
 
 import { type MenuItem, type MenuSection } from './FloatMenu';
-import { Check, CheckCircle, Comment, Merge, Pencil, Pin, PinOff, PullRequestGlyph, Refresh, Trash } from './icons';
+import { Check, CheckCircle, Comment, External, Merge, Pencil, Pin, PinOff, PullRequestGlyph, Refresh, Trash } from './icons';
 import { Dot } from './ui/marks';
 import { agentTerminal, isUnread } from '../lib/activity';
-import type { ConnectionState, HostConnection } from '../lib/connection';
+import type { ConnectionState, HostConnection, PullRequestAt } from '../lib/connection';
 import { confirmIdentity } from '../lib/lock';
-import { askMerge, prActions } from '../lib/pr-actions';
+import { type PrActions, askMerge, prActions } from '../lib/pr-actions';
 import { t } from '../lib/theme';
 import { sentence } from '../lib/text';
+
+// An element, not a call: an icon is a component, and one that uses a hook
+// may only run while React renders it, not while a menu is being built.
+const icon = (glyph: ComponentType<{ size?: number; color?: string }>, color: string = t.dim) =>
+  createElement(glyph, { size: 17, color });
+/** Says why under `title` when there is a why; otherwise `done` runs. */
+const failed =
+  (title: string, done: () => void = () => {}) =>
+  (why: string | null) => {
+    if (why) Alert.alert(title, sentence(why));
+    else done();
+  };
+const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** A pull request's own changes, as the worktree menu offers them after the
+ * agent's: updating its branch, marking it ready, reopening it and merging
+ * it, as `can` allows. `at` names it: a worktree's, or a project's by number
+ * (desktop 1.45). `done` runs once one has landed, for a screen to read the
+ * pull request again. */
+export function pullRequestItems(
+  conn: HostConnection,
+  pr: PullRequestSummary,
+  can: PrActions,
+  at: PullRequestAt,
+  done?: () => void,
+): MenuItem[] {
+  const items: MenuItem[] = [];
+  if (can.update)
+    items.push({
+      key: 'update',
+      label: 'Update branch',
+      icon: icon(Refresh),
+      onPress: () => void conn.updatePullRequest(at).catch(reason).then(failed("Couldn't update the branch", done)),
+    });
+  if (can.ready)
+    items.push({
+      key: 'ready',
+      label: 'Ready for review',
+      icon: icon(Check),
+      onPress: () => void conn.readyPullRequest(at).catch(reason).then(failed("Couldn't mark it ready", done)),
+    });
+  if (can.reopen)
+    items.push({
+      key: 'reopen',
+      label: 'Reopen pull request',
+      icon: icon(PullRequestGlyph),
+      onPress: () => void conn.reopenPullRequest(at).catch(reason).then(failed("Couldn't reopen it", done)),
+    });
+  if (can.merge)
+    items.push({
+      key: 'merge',
+      label: 'Merge pull request',
+      icon: icon(Merge),
+      onPress: () =>
+        askMerge(pr, (method) => {
+          void (async () => {
+            if (!(await confirmIdentity(`Merge #${pr.number.toString()}`))) return;
+            failed("Couldn't merge", done)(await conn.mergePullRequest(at, method).catch(reason));
+          })();
+        }),
+    });
+  if (pr.url) items.push({ key: 'github', label: 'Open on GitHub', icon: icon(External), onPress: () => void Linking.openURL(pr.url) });
+  return items;
+}
 
 /** What holding a worktree offers: what the desktop's worktree menu does
  * that the phone can ask for too. Rename, Pin and Mark as unread first; then
@@ -38,14 +102,6 @@ export function worktreeMenu(
   // A repository's own checkout has no base: it is what the others branch
   // from, and what a pull request would merge into.
   const primary = worktree.base === '';
-  // An element, not a call: an icon is a component, and one that uses a hook
-  // may only run while React renders it, not while a menu is being built.
-  const icon = (glyph: ComponentType<{ size?: number; color?: string }>, color: string = t.dim) =>
-    createElement(glyph, { size: 17, color });
-  const failed = (title: string) => (why: string | null) => {
-    if (why) Alert.alert(title, sentence(why));
-  };
-  const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));
   const sections: MenuSection[] = [];
 
   // The row's own dot back, until it is next opened, here or on the desktop
@@ -173,40 +229,7 @@ export function worktreeMenu(
     if (can.fix) items.push({ key: 'fix', label: 'Fix checks with agent', icon: icon(CheckCircle), onPress: () => void handOver('checks') });
     if (can.address)
       items.push({ key: 'address', label: 'Address comments with agent', icon: icon(Comment), onPress: () => void handOver('comments') });
-    if (can.update)
-      items.push({
-        key: 'update',
-        label: 'Update branch',
-        icon: icon(Refresh),
-        onPress: () => void conn.updatePullRequest(worktree.id).catch(reason).then(failed("Couldn't update the branch")),
-      });
-    if (can.ready)
-      items.push({
-        key: 'ready',
-        label: 'Ready for review',
-        icon: icon(Check),
-        onPress: () => void conn.readyPullRequest(worktree.id).catch(reason).then(failed("Couldn't mark it ready")),
-      });
-    if (can.reopen)
-      items.push({
-        key: 'reopen',
-        label: 'Reopen pull request',
-        icon: icon(PullRequestGlyph),
-        onPress: () => void conn.reopenPullRequest(worktree.id).catch(reason).then(failed("Couldn't reopen it")),
-      });
-    if (can.merge)
-      items.push({
-        key: 'merge',
-        label: 'Merge pull request',
-        icon: icon(Merge),
-        onPress: () =>
-          askMerge(pr, (method) => {
-            void (async () => {
-              if (!(await confirmIdentity(`Merge #${pr.number.toString()}`))) return;
-              failed("Couldn't merge")(await conn.mergePullRequest(worktree.id, method).catch(reason));
-            })();
-          }),
-      });
+    items.push(...pullRequestItems(conn, pr, can, worktree.id));
     if (items.length > 0) sections.push({ title: `Pull request #${pr.number.toString()}`, items });
   }
 

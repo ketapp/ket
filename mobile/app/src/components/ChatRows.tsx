@@ -24,7 +24,7 @@ import Animated, {
 import Svg, { Circle, Defs, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
 
 import { fileName, type Attachment } from '../lib/attach';
-import { agentLabel, blend, font, size, t } from '../lib/theme';
+import { agentLabel, blend, font, scaled, size, t } from '../lib/theme';
 import { PRESSED, surface } from './ui/surface';
 import { FileChip, SentFiles } from './Attachments';
 import { AgentMark, Bubble, Changes, Collapse, Erase, Gauge, Info, Retry, Shield, Sliders, Sparkle, TerminalGlyph, TerminalWindow } from './icons';
@@ -304,7 +304,7 @@ function WorkingElapsed({ began }: { began: number }) {
       accessibilityRole="text"
       underlineColorAndroid="transparent"
       animatedProps={clock}
-      style={[styles.workingElapsed, { width: 82 * fontScale }]}
+      style={[styles.workingElapsed, { width: scaled(82) * fontScale }]}
     />
   );
 }
@@ -656,7 +656,7 @@ const styles = StyleSheet.create({
     borderRadius: bubble.borderRadius,
     borderBottomRightRadius: bubble.borderBottomRightRadius,
   },
-  youText: { fontFamily: font.prose, fontSize: size.body, lineHeight: 20, color: t.text },
+  youText: { fontFamily: font.prose, fontSize: size.body, lineHeight: scaled(20), color: t.text },
   commandWords: { gap: 6 },
   command: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, backgroundColor: t.sunken, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
   commandName: { fontFamily: font.code, fontSize: size.detail, color: t.text },
@@ -665,16 +665,16 @@ const styles = StyleSheet.create({
   // A 22pt ring in the reply's 14pt mark column: words still start at 24pt.
   orbit: { width: 22, height: 22, marginHorizontal: -4, alignItems: 'center', justifyContent: 'center' },
   workingWords: { flex: 1, minWidth: 0, height: 22, overflow: 'hidden' },
-  workingText: { fontFamily: font.chrome, fontSize: size.detail, lineHeight: 22, color: t.dim, includeFontPadding: false },
+  workingText: { fontFamily: font.chrome, fontSize: size.detail, lineHeight: scaled(22), color: t.dim, includeFontPadding: false },
   // Wide enough to measure a single line, outside the visible row's layout.
   workingMeasure: { position: 'absolute', width: 100_000, opacity: 0 },
   workingDetails: { marginTop: 4, marginLeft: 24, flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  workingDetailText: { flex: 1, minWidth: 0, fontFamily: font.chrome, fontSize: 12, lineHeight: 18, color: t.faint },
-  workingElapsed: { padding: 0, fontFamily: font.chrome, fontSize: 12, lineHeight: 18, color: t.faint, textAlign: 'right', includeFontPadding: false },
+  workingDetailText: { flex: 1, minWidth: 0, fontFamily: font.chrome, fontSize: scaled(12), lineHeight: scaled(18), color: t.faint },
+  workingElapsed: { padding: 0, fontFamily: font.chrome, fontSize: scaled(12), lineHeight: scaled(18), color: t.faint, textAlign: 'right', includeFontPadding: false },
   compacting: { height: 24, flexDirection: 'row', alignItems: 'center', gap: 10 },
   compactingRule: { flex: 1, height: 1 },
   compactingMark: { width: 14, height: 14 },
-  compactingText: { fontFamily: font.chrome, fontSize: size.detail, lineHeight: 24, color: t.dim, includeFontPadding: false },
+  compactingText: { fontFamily: font.chrome, fontSize: size.detail, lineHeight: scaled(24), color: t.dim, includeFontPadding: false },
   lost: { alignItems: 'center', paddingHorizontal: 10 },
   lostMark: {
     width: 52,
@@ -685,7 +685,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   lostLine: { marginTop: 16, flexDirection: 'row', alignItems: 'center' },
-  lostTitle: { flexShrink: 1, fontFamily: font.proseSemibold, fontSize: 19, lineHeight: 26, color: t.text },
+  lostTitle: { flexShrink: 1, fontFamily: font.proseSemibold, fontSize: scaled(19), lineHeight: scaled(26), color: t.text },
   // 44 to the finger, 22 to the eye.
   lostInfo: {
     width: 44,
@@ -705,15 +705,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  lostInfoText: { fontFamily: font.chromeSemibold, fontSize: 12, lineHeight: 14, color: t.dim, includeFontPadding: false },
-  lostSince: { marginTop: 6, fontFamily: font.chrome, fontSize: 12, color: t.faint },
-  lostText: { marginTop: 12, maxWidth: 300, fontFamily: font.prose, fontSize: 13, lineHeight: 19, color: t.dim, textAlign: 'center' },
+  lostInfoText: { fontFamily: font.chromeSemibold, fontSize: scaled(12), lineHeight: scaled(14), color: t.dim, includeFontPadding: false },
+  lostSince: { marginTop: 6, fontFamily: font.chrome, fontSize: scaled(12), color: t.faint },
+  lostText: { marginTop: 12, maxWidth: 300, fontFamily: font.prose, fontSize: scaled(13), lineHeight: scaled(19), color: t.dim, textAlign: 'center' },
   lostActions: { marginTop: 24, alignSelf: 'stretch', flexDirection: 'row', gap: 8 },
   lostAction: { flex: 1, height: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 12 },
   retry: { backgroundColor: t.brand },
-  retryText: { fontFamily: font.proseSemibold, fontSize: 15, color: t.onBrand },
+  retryText: { fontFamily: font.proseSemibold, fontSize: scaled(15), color: t.onBrand },
   terminal: { ...surface.float },
-  terminalText: { fontFamily: font.proseMedium, fontSize: 15, color: t.text },
+  terminalText: { fontFamily: font.proseMedium, fontSize: scaled(15), color: t.text },
   // Over the title, from the (i), its arrow at the (i).
   why: {
     position: 'absolute',
@@ -731,8 +731,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 14 },
     zIndex: 5,
   },
-  whyTitle: { fontFamily: font.proseSemibold, fontSize: 14, lineHeight: 20, color: t.text },
-  whyText: { marginTop: 6, fontFamily: font.prose, fontSize: 13, lineHeight: 19, color: t.dim },
+  whyTitle: { fontFamily: font.proseSemibold, fontSize: scaled(14), lineHeight: scaled(20), color: t.text },
+  whyText: { marginTop: 6, fontFamily: font.prose, fontSize: scaled(13), lineHeight: scaled(19), color: t.dim },
   whyMore: { marginTop: 8 },
   whyNote: {
     marginTop: 10,
@@ -740,7 +740,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: t.rule,
     fontFamily: font.chrome,
-    fontSize: 11.5,
+    fontSize: scaled(11.5),
     color: t.dim,
   },
   // Under the (i)'s middle: 12 in from the right of what holds it (half its

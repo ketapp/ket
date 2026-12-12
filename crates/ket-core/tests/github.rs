@@ -176,7 +176,7 @@ fn an_unseen_repository_names_the_account_and_suggests_how_to_reach_it() {
         assert_eq!(
             error.to_string(),
             format!(
-                "{who} can't find `private/team-repo` on GitHub. If it's private, pick an account that can see it."
+                "{who} can't see private/team-repo. Sign in one that can in Settings → GitHub."
             )
         );
     }
@@ -565,7 +565,7 @@ fn review_comments_are_asked_of_graphql_as_the_picked_account() {
         graphql.contains("tok-work|api graphql -f query=")
             && graphql.contains("-F owner=ketapp")
             && graphql.contains("-F name=ket")
-            && graphql.contains("-F number:int=17"),
+            && graphql.contains("-F number=17"),
         "{calls:?}"
     );
 }

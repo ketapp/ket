@@ -11,7 +11,7 @@ import { Dim } from './Tuck';
 import { Check, Send, TerminalWindow } from './icons';
 import { Button, Choice, field, oneLine } from './ui';
 import { type PromptAnswer } from '../lib/connection';
-import { font, size, t } from '../lib/theme';
+import { font, scaled, size, t } from '../lib/theme';
 import { tintedSolid } from './ui/surface';
 
 /** A card over the conversation's foot: a question, a plan, a permission,
@@ -28,8 +28,8 @@ export const cardStyles = StyleSheet.create({
     ...tintedSolid(t.attention),
   },
   askTitle: { fontFamily: font.proseSemibold, fontSize: size.body, color: t.text },
-  askSubject: { fontFamily: font.code, fontSize: 12.5, lineHeight: 18, color: t.text },
-  askLead: { fontFamily: font.prose, fontSize: size.label, lineHeight: 19, color: t.dim },
+  askSubject: { fontFamily: font.code, fontSize: scaled(12.5), lineHeight: scaled(18), color: t.text },
+  askLead: { fontFamily: font.prose, fontSize: size.label, lineHeight: scaled(19), color: t.dim },
   askButtons: { flexDirection: 'row', gap: 8 },
   askBody: { gap: 8 },
   grow: { flex: 1 },
@@ -218,5 +218,5 @@ const styles = StyleSheet.create({
   askScroll: { flexGrow: 0, maxHeight: 380 },
   askQuestions: { gap: 16 },
   asked: { gap: 6 },
-  askInput: { height: undefined, minHeight: size.control, maxHeight: 120, paddingTop: 11, paddingBottom: 11, lineHeight: 20 },
+  askInput: { height: undefined, minHeight: size.control, maxHeight: 120, paddingTop: 11, paddingBottom: 11, lineHeight: scaled(20) },
 });

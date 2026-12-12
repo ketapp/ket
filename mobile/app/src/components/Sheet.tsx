@@ -42,7 +42,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCovered } from '../lib/blackout';
 import { READABLE_WIDTH } from '../lib/layout';
-import { blend, font, size, t } from '../lib/theme';
+import { blend, font, scaled, size, t } from '../lib/theme';
 import { PRESSED, surface } from './ui/surface';
 import { KeyboardLift, useLift } from './KeyboardLift';
 import { Check, Close } from './icons';
@@ -437,7 +437,7 @@ const styles = StyleSheet.create({
   },
   headText: { flex: 1, minWidth: 0, gap: 1 },
   title: { fontFamily: font.proseSemibold, fontSize: size.value, color: t.text },
-  detail: { fontFamily: font.prose, fontSize: 12, color: t.dim },
+  detail: { fontFamily: font.prose, fontSize: scaled(12), color: t.dim },
   close: { width: 32, height: 32, borderRadius: 16, ...surface.well, alignItems: 'center', justifyContent: 'center' },
   scroll: { flexShrink: 1 },
   body: { gap: 16, paddingHorizontal: SHEET_INSET, paddingBottom: 4 },
@@ -446,11 +446,11 @@ const styles = StyleSheet.create({
   // A row grows with its detail line; it never clips it.
   item: { minHeight: size.rowSm, paddingVertical: 8, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10 },
   words: { flex: 1, minWidth: 0, gap: 3 },
-  label: { fontFamily: font.prose, fontSize: 15, color: t.text },
+  label: { fontFamily: font.prose, fontSize: scaled(15), color: t.text },
   labelOn: { fontFamily: font.proseMedium },
   mono: { fontFamily: font.chrome, fontVariant: ['tabular-nums'] },
   detailRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   dot: { width: 6, height: 6, borderRadius: 3 },
-  itemDetail: { flexShrink: 1, fontFamily: font.prose, fontSize: size.detail, lineHeight: 17, color: t.dim },
-  note: { fontFamily: font.prose, fontSize: 12.5, lineHeight: 17, color: t.dim },
+  itemDetail: { flexShrink: 1, fontFamily: font.prose, fontSize: size.detail, lineHeight: scaled(17), color: t.dim },
+  note: { fontFamily: font.prose, fontSize: scaled(12.5), lineHeight: scaled(17), color: t.dim },
 });

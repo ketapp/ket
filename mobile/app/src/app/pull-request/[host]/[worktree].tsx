@@ -22,7 +22,7 @@ import { everyWorktree } from '../../../lib/activity';
 import { useDictation } from '../../../lib/dictation';
 import { useHost, useHostState } from '../../../lib/hosts';
 import { confirmIdentity } from '../../../lib/lock';
-import { font, size, t, tint } from '../../../lib/theme';
+import { font, scaled, size, t, tint } from '../../../lib/theme';
 import { surface } from '../../../components/ui/surface';
 import { canDictate } from '../../../lib/voice';
 
@@ -241,7 +241,7 @@ const styles = StyleSheet.create({
   grow: { flex: 1 },
   wide: { flex: 1.6 },
   figures: { flexDirection: 'row', gap: 14, padding: 14 },
-  branch: { fontFamily: font.chromeMedium, fontSize: 13.5, color: t.text },
+  branch: { fontFamily: font.chromeMedium, fontSize: scaled(13.5), color: t.text },
   facts: { paddingHorizontal: 4, fontSize: size.detail },
   form: { padding: 12, gap: 8 },
   label: { fontFamily: font.proseMedium, fontSize: size.detail, color: t.dim, paddingHorizontal: 2 },
@@ -267,7 +267,7 @@ const styles = StyleSheet.create({
     color: t.text,
     fontFamily: font.prose,
     fontSize: size.body,
-    lineHeight: 21,
+    lineHeight: scaled(21),
     textAlignVertical: 'top',
   },
   // With no mic beside it, the words keep clear of the well's edge.

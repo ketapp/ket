@@ -37,21 +37,28 @@ const CODEX_RATE_LIMITS_REQUEST_ID: i64 = 2;
 #[derive(Debug, Clone)]
 pub struct CodexRateLimitSource {
     harness: Arc<dyn ProcessHarness>,
-    /// The `codex` binary to run.
-    binary: OsString,
+    /// The `codex` binary to run: on `PATH` or through the login shell, as
+    /// ket finds an agent. A window opened from Finder has only the system
+    /// directories on its `PATH`, so a bare `codex` there failed to start.
+    /// Asked on the first fetch, off the window's thread; pre-filled by
+    /// [`Self::with_harness`] so a test never asks a shell.
+    binary: OnceLock<OsString>,
 }
 
 impl CodexRateLimitSource {
     /// A fetcher that spawns the real `codex` binary.
     pub fn new() -> Self {
-        Self::with_harness(Arc::new(RealProcessHarness))
+        Self {
+            harness: Arc::new(RealProcessHarness),
+            binary: OnceLock::new(),
+        }
     }
 
     /// A fetcher using an injected [`ProcessHarness`] — for tests.
     pub fn with_harness(harness: Arc<dyn ProcessHarness>) -> Self {
         Self {
             harness,
-            binary: OsString::from("codex"),
+            binary: OnceLock::from(OsString::from("codex")),
         }
     }
 
@@ -82,7 +89,12 @@ impl CodexRateLimitSource {
         ];
 
         HarnessCommand {
-            program: self.binary.clone(),
+            program: self
+                .binary
+                .get_or_init(|| {
+                    crate::shell::probe("codex").map_or_else(|| "codex".into(), OsString::from)
+                })
+                .clone(),
             args: vec![OsString::from("app-server")],
             cwd: cwd.to_path_buf(),
             stdin_lines,

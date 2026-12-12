@@ -3,7 +3,9 @@
 // docked at the foot. The tabs come first, as the desktop's tab strip has
 // them: each chat, each shell, each asleep tab, and a new session or shell.
 // Once a pull request is open, where it stands sits over the changes and the
-// foot hands its checks or comments to the agent. What the agent is waiting
+// foot hands its checks or comments to the agent. The other pull requests
+// open in its project, those its account opened, follow in their own card,
+// each opening its screen. What the agent is waiting
 // on, when it is waiting, and the comments on its diff waiting to go to the
 // agent, each have their card above. Everything else the worktree offers —
 // pinning, deleting, the rest of the pull request's actions — waits in the
@@ -14,22 +16,24 @@ import {
   Answer_Choice,
   type Changes,
   CheckSummary_State,
-  FileChange_Status,
-  type PullRequestMergeMethod,
+  type PullRequestList,
+  type PullRequestRow,
+  type PullRequestSummary_State,
   type PullRequestSummary,
-  PullRequestSummary_State,
   type WorktreeSummary,
 } from '@ket/remote';
-import { router, useIsFocused, useLocalSearchParams, useNavigation } from 'expo-router';
+import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View, type ViewInstance } from 'react-native';
 
+import { ChangesCard } from '../../../components/ChangesCard';
 import { ConnectionHelp } from '../../../components/ConnectionHelp';
 import { FloatMenu, type MenuSection, type Place, placeOf } from '../../../components/FloatMenu';
+import { PullRequestFoot, foot as footStyles, footLead, footShown, usePullRequest, useToChat } from '../../../components/PullRequestFoot';
+import { PullRequestListRow, endedHere, pullRequestHref, pullRequestKey } from '../../../components/PullRequestList';
 import { RiskBadge } from '../../../components/Risk';
 import { worktreeMenu } from '../../../components/WorktreeMenu';
-import { short } from '../../../components/WorktreeRow';
-import { AgentMark, CheckCircle, Close, Comment, Merge, More, Plus, TerminalWindow } from '../../../components/icons';
+import { AgentMark, Close, Merge, More, Plus, TerminalWindow } from '../../../components/icons';
 import {
   Banner,
   Bar,
@@ -42,9 +46,12 @@ import {
   MARK_GAP,
   MARK_SLOT,
   Prose,
+  Pulse,
   ROW_INSET,
   Row,
   Screen,
+  skeleton,
+  useSkeletonBeat,
 } from '../../../components/ui';
 import {
   ASLEEP,
@@ -61,35 +68,15 @@ import { checkWord, checksInOrder, prLine } from '../../../lib/checks';
 import type { HostConnection } from '../../../lib/connection';
 import { useHost, useHostState } from '../../../lib/hosts';
 import { confirmIdentity } from '../../../lib/lock';
-import { askMerge, prActions } from '../../../lib/pr-actions';
 import { commentsSaid, review, sendReview, useReview } from '../../../lib/review';
-import { agentLabel, font, size, t } from '../../../lib/theme';
+import { reasonOf, sentence } from '../../../lib/text';
+import { agentLabel, font, scaled, size, t } from '../../../lib/theme';
 import { PRESSED, surface } from '../../../components/ui/surface';
 import { useNow } from '../../../lib/usage';
 
 /** What the desktop sends for a time it doesn't have. Out here because the
  * React Compiler skips a component with a BigInt literal in it. */
 const NEVER = 0n;
-
-/** Opens the chat of `terminal` on `host`, or goes back to it when it is the
- * screen under this one: a chat's worktree button brings you here, and
- * opening the same chat again stacked a second copy of it on top, with the
- * first still running underneath. Each round from a chat to its worktree and
- * back added two more. `navigate` for a row that can be tapped twice before
- * the chat is up: the second tap finds the chat on top and opens nothing. */
-function useToChat(): (host: string, terminal: bigint, how?: 'push' | 'navigate') => void {
-  const navigation = useNavigation();
-  return (host, terminal, how = 'push') => {
-    const stack = navigation.getState();
-    const under = stack ? stack.routes[stack.index - 1] : undefined;
-    const params = under?.params as { host?: string; terminal?: string } | undefined;
-    if (under?.name === 'session/[host]/[terminal]' && params?.host === host && params.terminal === terminal.toString()) {
-      router.back();
-      return;
-    }
-    router[how](`/session/${host}/${terminal.toString()}`);
-  };
-}
 
 export default function Worktree() {
   const { host: hostId, worktree: raw } = useLocalSearchParams<{ host: string; worktree: string }>();
@@ -226,7 +213,7 @@ export default function Worktree() {
       ],
     );
 
-  // The foot: with a pull request open, its first thing to do and GitHub;
+  // The foot: with a pull request open, its first thing to do;
   // without one — or with one closed, whose branch can still land from
   // here — merging from here and opening one. Nothing while there is nothing
   // to land. The keys are what the menu leaves out, being here.
@@ -235,46 +222,10 @@ export default function Worktree() {
   const landable = base !== '' && (files.length > 0 || worktree.commitsAhead > 0);
   const inFoot: string[] = [];
   let foot: React.ReactNode = null;
-  if (pr && conn && pr.state === PullRequestSummary_State.OPEN) {
-    const { can, busy, handOver, merge } = actions;
-    const working = busy !== null;
-    let lead: { key: string; title: string; icon: React.ReactNode; onPress: () => void } | null = null;
-    if (can.fix) {
-      lead = {
-        key: 'fix',
-        title: busy === 'checks' ? 'Reading the checks…' : 'Fix checks with agent',
-        icon: <CheckCircle size={16} color={t.onAccent} />,
-        onPress: () => void handOver('checks', () => conn.fixChecks(id)),
-      };
-    } else if (can.address) {
-      lead = {
-        key: 'address',
-        // Shorter than the menu says it, to share the foot with GitHub.
-        title: busy === 'comments' ? 'Reading the comments…' : 'Hand comments to agent',
-        icon: <Comment size={16} color={t.onAccent} />,
-        onPress: () => void handOver('comments', () => conn.addressComments(id)),
-      };
-    } else if (can.merge) {
-      lead = {
-        key: 'merge',
-        title: busy === 'merge' ? 'Merging…' : 'Merge pull request',
-        icon: <Merge size={16} color={t.onAccent} />,
-        onPress: merge,
-      };
-    }
-    if (lead) inFoot.push(lead.key);
-    foot = (
-      <View style={styles.foot}>
-        {lead ? (
-          <Button kind="primary" title={lead.title} icon={lead.icon} disabled={working} style={styles.grow} onPress={lead.onPress} />
-        ) : null}
-        <Button
-          title={lead ? 'GitHub' : 'Open on GitHub'}
-          style={lead ? undefined : styles.grow}
-          onPress={() => void Linking.openURL(pr.url)}
-        />
-      </View>
-    );
+  if (pr && conn && footShown(pr, actions)) {
+    const lead = footLead(actions.can);
+    if (lead) inFoot.push(lead);
+    foot = <PullRequestFoot pr={pr} conn={conn} at={id} actions={actions} />;
   } else if (landable) {
     // Pushed for review instead: the other way out, as the desktop's merge
     // dialog offers it. Not before 1.16, which opens them, and not for a
@@ -283,7 +234,7 @@ export default function Worktree() {
     inFoot.push('merge-here');
     if (opens) inFoot.push('open-pr');
     foot = (
-      <View style={styles.foot}>
+      <View style={footStyles.dock}>
         <Button
           kind="primary"
           title={merging ? 'Merging…' : `Merge into ${base}`}
@@ -319,12 +270,12 @@ export default function Worktree() {
     }
   }
 
-  // The lines are the listed files' own: the worktree's figures count only
-  // what is uncommitted, and the list is everything since the base.
-  const added = files.reduce((n, file) => n + file.added, 0);
-  const removed = files.reduce((n, file) => n + file.removed, 0);
   const ahead = worktree.commitsAhead === 1 ? '1 commit' : `${worktree.commitsAhead} commits`;
-  const clean = changes !== null && files.length === 0 && worktree.commitsAhead === 0;
+  // Its pull request's own screen, from a desktop that can read one (1.43).
+  const toPullRequest =
+    pr && hostState !== null && hostState.hostMinor >= 43
+      ? () => router.push(`/pr/${hostId}/${encodeURIComponent(id)}`)
+      : undefined;
 
   return (
     <Screen>
@@ -402,65 +353,36 @@ export default function Worktree() {
 
         {conn ? <Tabs conn={conn} worktree={worktree} waking={waking} onWake={(key) => void wake(key)} /> : null}
 
-        {pr ? <PullRequest pr={pr} said={actions.said} /> : null}
+        {pr ? <PullRequest pr={pr} said={actions.said} onOpen={toPullRequest} /> : null}
+
+        {conn && hostState && hostState.hostMinor >= 44 ? (
+          <ProjectPullRequests
+            conn={conn}
+            hostId={hostId}
+            projectId={project.id}
+            projectName={project.name}
+            worktreeId={id}
+            focused={focused}
+            acted={hostState.pullRequestsActed}
+            ended={hostState.pullRequestsEnded}
+          />
+        ) : null}
 
         {conn && hostState && hostState.hostMinor >= 14 ? <Review conn={conn} hostId={hostId} worktreeId={id} /> : null}
 
-        <Card style={styles.list}>
-          <Heading count={changes ? files.length : undefined}>
-            {worktree.base ? `Changes since ${worktree.base}` : 'Changes'}
-          </Heading>
-          {changes && !clean && worktree.base ? (
-            <>
-              <View style={styles.sum} accessible accessibilityLabel={`${added} lines added, ${removed} removed`}>
-                <Text style={[styles.sumLines, { color: t.added }]}>+{added}</Text>
-                <Text style={[styles.sumLines, { color: t.removed }]}>−{removed}</Text>
-                <Blocks added={added} removed={removed} count={10} big />
-              </View>
-              <Text style={styles.figures}>{`${ahead} ahead of ${worktree.base}`}</Text>
-            </>
-          ) : null}
-          {changes?.error ? <Prose style={styles.changesNote}>{changes.error}</Prose> : null}
+        <ChangesCard
+          base={worktree.base}
+          changes={changes}
+          ahead={worktree.commitsAhead}
+          figures={`${ahead} ahead of ${worktree.base}`}
+          onOpen={(path) => router.push(`/diff/${hostId}/${encodeURIComponent(id)}?path=${encodeURIComponent(path)}`)}
+        >
           {mergeWhy ? (
             <Prose color={t.failed} style={styles.changesNote}>
               {mergeWhy}
             </Prose>
           ) : null}
-          {clean && files.length === 0 ? (
-            <Prose style={styles.changesNote}>{worktree.base ? `Nothing changed since ${worktree.base}.` : 'Nothing changed.'}</Prose>
-          ) : null}
-          {files.map((file) => (
-            <Row
-              key={file.path}
-              small
-              title={file.path.split('/').pop() ?? file.path}
-              detail={file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : undefined}
-              meta={
-                <View style={styles.fileLines}>
-                  {file.binary ? (
-                    <Text style={styles.fileWord}>binary</Text>
-                  ) : (
-                    <>
-                      <Text
-                        style={styles.fileTotal}
-                        accessibilityLabel={`${file.added} lines added, ${file.removed} removed`}
-                      >
-                        {short(file.added + file.removed)}
-                      </Text>
-                      <Blocks added={file.added} removed={file.removed} count={5} />
-                    </>
-                  )}
-                  {file.status === FileChange_Status.ADDED ? <Text style={styles.fileWord}>new</Text> : null}
-                  {file.status === FileChange_Status.DELETED ? <Text style={styles.fileWord}>gone</Text> : null}
-                </View>
-              }
-              chevron
-              onPress={() =>
-                router.push(`/diff/${hostId}/${encodeURIComponent(id)}?path=${encodeURIComponent(file.path)}`)
-              }
-            />
-          ))}
-        </Card>
+        </ChangesCard>
       </ScrollView>
       {foot}
       <FloatMenu
@@ -570,36 +492,6 @@ function Tabs({
   );
 }
 
-/** How a change is split, as GitHub draws it: `count` blocks shared out
- * between the lines added and the lines removed, green then red, grey for
- * the rest. Under `count` lines, each block is one line. */
-function Blocks({ added, removed, count, big }: { added: number; removed: number; count: number; big?: boolean }) {
-  const total = added + removed;
-  let green = added;
-  let red = removed;
-  if (total >= count) {
-    green = Math.round((added / total) * count);
-    // Each side with lines keeps a block of its own.
-    if (added > 0 && green === 0) green = 1;
-    if (removed > 0 && green === count) green = count - 1;
-    red = count - green;
-  }
-  return (
-    <View style={[styles.blocks, big && styles.blocksBig]}>
-      {Array.from({ length: count }, (_, at) => (
-        <View
-          key={at}
-          style={[
-            styles.block,
-            big && styles.blockBig,
-            { backgroundColor: at < green ? t.added : at < green + red ? t.removed : t.selection },
-          ]}
-        />
-      ))}
-    </View>
-  );
-}
-
 /** How long a program has been running, in a few characters. */
 function runningFor(since: bigint, now: number): string {
   const seconds = Math.max(0, Math.floor((now - Number(since)) / 1000));
@@ -609,67 +501,20 @@ function runningFor(since: bigint, now: number): string {
   return `${Math.floor(seconds / 86400)} d`;
 }
 
-/** A pull request's actions, as the foot offers them: what is being done,
- * what the last one said, and the doing. Idle with no pull request. */
-function usePullRequest(pr: PullRequestSummary | undefined, conn: HostConnection | null, worktreeId: string, terminal: bigint | null) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [said, setSaid] = useState<{ text: string; failed: boolean } | null>(null);
-  const hostState = useHostState(conn, useIsFocused());
-  const toChat = useToChat();
-  const can = pr && hostState ? prActions(pr, hostState.hostMinor) : { fix: false, address: false, merge: false, update: false, ready: false, reopen: false };
-
-  // Handed to the agent: off to its conversation to watch it work, or word
-  // of where the handing stands when there is none to open.
-  const handOver = async (kind: 'checks' | 'comments', run: () => Promise<{ starting: boolean } | { why: string }>) => {
-    if (!conn) return;
-    setBusy(kind);
-    setSaid(null);
-    const handed = await run().catch((e: unknown) => ({ why: e instanceof Error ? e.message : String(e) }));
-    setBusy(null);
-    if ('why' in handed) {
-      setSaid({ text: handed.why, failed: true });
-      return;
-    }
-    const what = kind === 'checks' ? 'failed checks' : 'review comments';
-    if (handed.starting) {
-      setSaid({
-        text: `ket on ${conn.state.host.name || 'your Mac'} is still starting the agent. It gets the ${what} once it's up.`,
-        failed: false,
-      });
-      return;
-    }
-    if (terminal !== null) {
-      toChat(conn.id, terminal);
-      return;
-    }
-    setSaid({ text: `The agent on ${conn.state.host.name || 'your Mac'} has the ${what}.`, failed: false });
-  };
-
-  const act = async (label: string, run: () => Promise<string | null>) => {
-    setBusy(label);
-    setSaid(null);
-    const why = await run().catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
-    setBusy(null);
-    if (why) setSaid({ text: why, failed: true });
-  };
-
-  const merge = () => {
-    if (!pr || !conn) return;
-    askMerge(pr, (method: PullRequestMergeMethod) => {
-      void (async () => {
-        if (!(await confirmIdentity(`Merge #${pr.number.toString()}`))) return;
-        await act('merge', () => conn.mergePullRequest(worktreeId, method));
-      })();
-    });
-  };
-
-  return { can, busy, said, handOver, act, merge };
-}
-
-/** The pull request a worktree's branch is open as: where it stands, its
- * checks — what failed first, what passed folded away — and what its last
- * action from the foot said. */
-function PullRequest({ pr, said }: { pr: PullRequestSummary; said: { text: string; failed: boolean } | null }) {
+/** The pull request a worktree's branch is open as: where it stands — a row
+ * that opens its own screen, from a desktop that can read one — its checks,
+ * what failed first and what passed folded away, and what its last action
+ * from the foot said. */
+function PullRequest({
+  pr,
+  said,
+  onOpen,
+}: {
+  pr: PullRequestSummary;
+  said: { text: string; failed: boolean } | null;
+  /** Opens its own screen: what was said on it, and what it changes. */
+  onOpen?: () => void;
+}) {
   const [everyCheck, setEveryCheck] = useState(false);
   const line = prLine(pr);
   const ordered = checksInOrder(pr);
@@ -680,7 +525,11 @@ function PullRequest({ pr, said }: { pr: PullRequestSummary; said: { text: strin
   return (
     <Card style={styles.list}>
       <Heading count={`#${pr.number.toString()}`}>Pull request</Heading>
-      {line ? <Prose style={styles.changesNote}>{line}</Prose> : null}
+      {onOpen ? (
+        <Row small title="Conversation and changes" detail={line || undefined} chevron onPress={onOpen} />
+      ) : line ? (
+        <Prose style={styles.changesNote}>{line}</Prose>
+      ) : null}
       {shown.map((check, at) => (
         <Row
           key={`${at}:${check.name}`}
@@ -708,6 +557,144 @@ function PullRequest({ pr, said }: { pr: PullRequestSummary; said: { text: strin
         </Prose>
       ) : null}
     </Card>
+  );
+}
+
+/** How many of the project's pull requests show before the rest are asked for. */
+const FIRST_PULL_REQUESTS = 3;
+
+/** The pull requests open in the worktree's project that its account opened
+ * (desktop 1.44), as the Worktrees list's PRs filter has them: an agent
+ * often opens its pull requests from checkouts of its own, on branches no
+ * worktree is on. Each opens its own screen, with its actions. The
+ * worktree's own, in its card above, is left out. Read while this screen is
+ * the one showing, so a merge made on a pull request's screen is gone on the
+ * way back; the desktop keeps a read half a minute. Nothing for a project
+ * not on GitHub. */
+function ProjectPullRequests({
+  conn,
+  hostId,
+  projectId,
+  projectName,
+  worktreeId,
+  focused,
+  acted,
+  ended,
+}: {
+  conn: HostConnection;
+  hostId: string;
+  projectId: string;
+  projectName: string;
+  worktreeId: string;
+  focused: boolean;
+  /** See `ConnectionState.pullRequestsActed`. */
+  acted: number;
+  /** See `ConnectionState.pullRequestsEnded`. */
+  ended: ReadonlyMap<string, PullRequestSummary_State>;
+}) {
+  const now = useNow();
+  // Read again each minute in view, and once a pull request changes from
+  // here: one merged, by an agent or on GitHub, is listed so.
+  const minute = Math.floor(now / 60_000);
+  // The last read, if any, while GitHub is asked again; `null` while it is
+  // first asked; `false` for a project not on it.
+  const [read, setRead] = useState(() => {
+    const kept = conn.pullRequestsKept([projectId], true);
+    return kept ? cardRead(kept, projectId, worktreeId) : null;
+  });
+  const [all, setAll] = useState(false);
+
+  useEffect(() => {
+    if (!focused) return;
+    let stopped = false;
+    conn
+      .pullRequests([projectId], true, false)
+      .then((list) => {
+        if (!stopped) setRead(cardRead(list, projectId, worktreeId));
+      })
+      .catch((e: unknown) => {
+        if (!stopped) setRead({ rows: [], own: false, error: reasonOf(e) });
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [conn, projectId, worktreeId, focused, acted, minute]);
+
+  if (read === false) return null;
+  const rows = read?.rows ?? [];
+  const shown = all ? rows : rows.slice(0, FIRST_PULL_REQUESTS);
+  const rest = rows.length - shown.length;
+
+  return (
+    <Card style={styles.list}>
+      <Heading count={read && rows.length > 0 ? rows.length : undefined}>Pull requests</Heading>
+      {read === null ? <PullRequestsSkeleton /> : null}
+      {read?.error ? (
+        <Prose color={t.failed} style={styles.changesNote}>
+          {sentence(read.error)}
+        </Prose>
+      ) : read && rows.length === 0 ? (
+        <Prose style={styles.changesNote}>
+          {read.own ? `You have no others open in ${projectName}.` : `You have none open in ${projectName}.`}
+        </Prose>
+      ) : null}
+      {shown.map((row) => (
+        <PullRequestListRow
+          key={pullRequestKey(row)}
+          row={endedHere(row, projectId, ended)}
+          now={now}
+          onPress={() => router.push(pullRequestHref(hostId, projectId, row))}
+        />
+      ))}
+      {rest > 0 ? (
+        <TouchableOpacity accessibilityRole="button" onPress={() => setAll(true)} activeOpacity={PRESSED} style={styles.more}>
+          <Text style={styles.moreText}>{`Show ${rest} more`}</Text>
+        </TouchableOpacity>
+      ) : null}
+    </Card>
+  );
+}
+
+/** `projectId`'s section of `list` as the card draws it: the pull requests
+ * but `worktreeId`'s own, which its screen shows above, and whether it had
+ * one — or `false` for a project not on GitHub. */
+function cardRead(
+  list: PullRequestList,
+  projectId: string,
+  worktreeId: string,
+): { rows: PullRequestRow[]; own: boolean; error: string } | false {
+  const section = list.projects.find((s) => s.projectId === projectId);
+  if (!section || section.notOnGithub) return false;
+  const rows = section.rows.filter((row) => row.worktreeId !== worktreeId);
+  return { rows, own: rows.length < section.rows.length, error: section.error };
+}
+
+/** How wide each pull request's title and the line under it run while they
+ * are read. */
+const PULL_REQUEST_LINES = [
+  { title: '72%', detail: '46%' },
+  { title: '58%', detail: '38%' },
+  { title: '66%', detail: '52%' },
+] as const;
+
+/** The card's rows while GitHub is asked: a mark, a title and a line under
+ * it, on a row's own insets. */
+function PullRequestsSkeleton() {
+  const beat = useSkeletonBeat();
+  return (
+    <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading pull requests">
+      {PULL_REQUEST_LINES.map((line, at) => (
+        <Pulse key={at} beat={beat} index={at} style={styles.prSkeleton}>
+          <View style={styles.addMark}>
+            <View style={styles.prSkeletonMark} />
+          </View>
+          <View style={styles.prSkeletonText}>
+            <View style={[skeleton.bar, skeleton.name, { width: line.title }]} />
+            <View style={[skeleton.bar, skeleton.detail, { width: line.detail }]} />
+          </View>
+        </Pulse>
+      ))}
+    </View>
   );
 }
 
@@ -820,19 +807,9 @@ const styles = StyleSheet.create({
   askHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   askTitle: { fontFamily: font.proseSemibold, fontSize: size.body, color: t.text },
   well: { ...surface.well, borderRadius: size.radius, paddingHorizontal: 12, paddingVertical: 11 },
-  wellText: { fontFamily: font.chrome, fontSize: 13, lineHeight: 20, color: t.text },
+  wellText: { fontFamily: font.chrome, fontSize: scaled(13), lineHeight: scaled(20), color: t.text },
   list: { padding: 8, gap: 2 },
-  // Under the heading, on its left edge: the lines, and the commits ahead.
-  sum: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 6, paddingTop: 2, paddingBottom: 4 },
-  sumLines: { fontFamily: font.chromeSemibold, fontSize: size.value },
-  figures: { fontFamily: font.chrome, fontSize: size.detail, color: t.faint, paddingHorizontal: 6, paddingBottom: 6 },
-  blocks: { flexDirection: 'row', gap: 2 },
-  blocksBig: { gap: 2.5, marginLeft: 4 },
-  block: { width: 7, height: 7, borderRadius: 1.5 },
-  blockBig: { width: 9, height: 9, borderRadius: 2 },
   actions: { flexDirection: 'row', gap: 8, padding: 4, paddingTop: 8 },
-  // Docked under the list, clear of the home indicator.
-  foot: { flexDirection: 'row', gap: 8, paddingHorizontal: size.gutter, paddingTop: size.gutter, paddingBottom: 34 },
   choices: { flexDirection: 'row', gap: 8 },
   changesNote: { padding: 8 },
   // In from the edge a row's name starts at.
@@ -849,8 +826,9 @@ const styles = StyleSheet.create({
     borderRadius: size.radiusRow,
   },
   addMark: { width: MARK_SLOT, alignItems: 'center' },
+  // A row's height, insets and mark, as `Row` has them.
+  prSkeleton: { minHeight: size.row, flexDirection: 'row', alignItems: 'center', gap: MARK_GAP, paddingHorizontal: ROW_INSET },
+  prSkeletonMark: { width: 16, height: 16, borderRadius: 8, backgroundColor: t.selection },
+  prSkeletonText: { flex: 1, minWidth: 0, gap: 7 },
   addText: { fontFamily: font.prose, fontSize: size.body, color: t.dim },
-  fileLines: { flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 8 },
-  fileTotal: { fontFamily: font.chrome, fontSize: 12, color: t.faint, minWidth: 20, textAlign: 'right', fontVariant: ['tabular-nums'] },
-  fileWord: { fontFamily: font.chrome, fontSize: 12, color: t.dim },
 });

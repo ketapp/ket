@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
-import { font, t, tint } from '../lib/theme';
+import { font, scaled, t, tint } from '../lib/theme';
 import { BrandMark, Camera } from './icons';
 import { Button, TAB_BAR_ROOM, Tag } from './ui';
 
@@ -197,21 +197,21 @@ function Underline() {
 const styles = StyleSheet.create({
   page: { flex: 1, paddingHorizontal: 16 },
   top: { height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  wordmark: { fontFamily: font.chromeSemibold, fontSize: 23, letterSpacing: -0.46, color: t.text },
+  wordmark: { fontFamily: font.chromeSemibold, fontSize: scaled(23), letterSpacing: -0.46, color: t.text },
   beta: { alignSelf: 'center' },
   middle: { flex: 1, justifyContent: 'center', gap: 32 },
   intro: { alignItems: 'center', gap: 26, paddingHorizontal: 8 },
   title: {
     fontFamily: font.proseBlack,
-    fontSize: 40,
-    lineHeight: 42,
+    fontSize: scaled(40),
+    lineHeight: scaled(42),
     letterSpacing: -1.8,
     color: t.text,
     textAlign: 'center',
   },
   titleLine: { flexDirection: 'row', justifyContent: 'center' },
   underline: { position: 'absolute', left: -4, right: -4, bottom: -11, height: 18 },
-  lede: { fontFamily: font.prose, fontSize: 16, lineHeight: 23, color: t.dim, textAlign: 'center' },
+  lede: { fontFamily: font.prose, fontSize: scaled(16), lineHeight: scaled(23), color: t.dim, textAlign: 'center' },
   steps: { paddingHorizontal: 20 },
   step: { height: 60, flexDirection: 'row', alignItems: 'center', gap: 16 },
   rule: {
@@ -233,8 +233,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  discText: { fontFamily: font.chromeMedium, fontSize: 13.5, color: t.brand },
-  stepText: { flex: 1, fontFamily: font.prose, fontSize: 15.5, color: t.text },
+  discText: { fontFamily: font.chromeMedium, fontSize: scaled(13.5), color: t.brand },
+  stepText: { flex: 1, fontFamily: font.prose, fontSize: scaled(15.5), color: t.text },
   actions: { alignItems: 'center', gap: 14, paddingBottom: TAB_BAR_ROOM + 32 },
   half: { width: '50%' },
 });

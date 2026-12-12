@@ -271,7 +271,12 @@ impl LinkMenu {
     }
 
     /// A link's menu, offering `others` after the default browser.
-    fn link(uri: String, pane: PaneId, at: Point<Pixels>, others: Vec<SystemBrowser>) -> Self {
+    fn link(
+        uri: String,
+        pane: PaneId,
+        at: Point<Pixels>,
+        others: Vec<(SystemBrowser, crate::system_browsers::BrowserIcon)>,
+    ) -> Self {
         let mut entries = vec![
             MenuEntry::Item(browser_mark(MenuItem::new(
                 LinkAction::Ket,
@@ -282,14 +287,15 @@ impl LinkMenu {
                     .icon(Icon::ExternalLink),
             ),
         ];
-        entries.extend(others.into_iter().map(|browser| {
-            MenuEntry::Item(
-                MenuItem::new(
-                    LinkAction::Other(browser),
-                    format!("Open in {}", browser.name),
-                )
-                .icon(Icon::ExternalLink),
-            )
+        entries.extend(others.into_iter().map(|(browser, icon)| {
+            let item = MenuItem::new(
+                LinkAction::Other(browser),
+                format!("Open in {}", browser.name),
+            );
+            MenuEntry::Item(match icon {
+                Some(icon) => item.image(icon),
+                None => item.icon(Icon::ExternalLink),
+            })
         }));
         entries.push(MenuEntry::Item(
             MenuItem::new(LinkAction::Copy, "Copy Link").icon(Icon::Copy),

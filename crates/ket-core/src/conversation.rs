@@ -121,9 +121,9 @@ pub struct Read_ {
     pub turns: Vec<Turn>,
     /// Where the next read starts.
     pub next: u64,
-    /// Whether this read started over — a first read, or a transcript that
-    /// has shrunk under the offset it was given — so the caller drops what it
-    /// had.
+    /// Whether this read started over — a first read, a transcript that has
+    /// shrunk under the offset it was given, or one that has run on further
+    /// past it than a first read looks — so the caller drops what it had.
     pub fresh: bool,
 }
 
@@ -294,7 +294,11 @@ fn read_with(
 ) -> Result<Read_> {
     let mut file = std::fs::File::open(path).map_err(|e| KetError::io(path, e))?;
     let length = file.metadata().map_err(|e| KetError::io(path, e))?.len();
-    let fresh = after == 0 || after > length;
+    // A cursor further behind than a first read looks starts over at the
+    // recent end too: a chat reopened after its session ran on for hours, or
+    // a cursor from another session, caught up a chunk a poll and replayed a
+    // long session on the phone for minutes.
+    let fresh = after == 0 || after > length || length - after > FIRST_READ_BYTES;
     let start = if fresh {
         length.saturating_sub(FIRST_READ_BYTES)
     } else {

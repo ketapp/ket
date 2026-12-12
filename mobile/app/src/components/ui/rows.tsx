@@ -5,7 +5,7 @@ import { Fragment, type ReactNode } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View, type StyleProp, type TextStyle } from 'react-native';
 
 import { caption, type Run } from '../../lib/markdown';
-import { font, size, t, tint } from '../../lib/theme';
+import { font, scaled, size, t, tint } from '../../lib/theme';
 import { Chevron, ChevronDown, Pin } from '../icons';
 import { Fade, Wipe } from '../Swap';
 import { Badge, Dot, TILE } from './marks';
@@ -384,7 +384,7 @@ const styles = StyleSheet.create({
     borderRadius: size.radiusRow,
   },
   projectLine: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  projectName: { flexShrink: 1, fontFamily: font.proseSemibold, fontSize: size.title, lineHeight: 20, color: t.text },
+  projectName: { flexShrink: 1, fontFamily: font.proseSemibold, fontSize: size.title, lineHeight: scaled(20), color: t.text },
   projectRest: { flex: 1 },
   projectDetail: { flex: 1, minWidth: 0, fontFamily: font.chrome, fontSize: size.label, color: t.faint },
   section: { height: 28, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
@@ -406,8 +406,8 @@ const styles = StyleSheet.create({
   wrapRow: { alignItems: 'flex-start', paddingVertical: 14 },
   tileSlot: { width: TILE, alignItems: 'center' },
   fadedRuled: { opacity: 0.5 },
-  ruledName: { fontFamily: font.chromeMedium, lineHeight: 18 },
-  ruledDetail: { fontSize: size.label, lineHeight: 18 },
+  ruledName: { fontFamily: font.chromeMedium, lineHeight: scaled(18) },
+  ruledDetail: { fontSize: size.label, lineHeight: scaled(18) },
   besideText: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   besideDetail: { flex: 1, fontSize: size.detail },
   ruledCursor: { height: 12 },
@@ -418,7 +418,7 @@ const styles = StyleSheet.create({
   name: { fontFamily: font.chrome, fontSize: size.name, color: t.text },
   captionCode: { fontFamily: font.code },
   // 3 pt: a monospaced face's space is six tenths of its size.
-  codeRoom: { fontSize: 5 },
+  codeRoom: { fontSize: scaled(5) },
   captionStrong: { fontFamily: font.proseMedium },
   captionEm: { fontStyle: 'italic' },
   // Only as wide as its words, so the wipe starts at the text's end.
@@ -431,9 +431,9 @@ const styles = StyleSheet.create({
   // A terminal's line: the prompt, the words, the cursor, 6 apart. The words
   // give way first, so the cursor stays on the line however long they run.
   promptLine: { gap: 6 },
-  prompt: { fontFamily: font.code, fontSize: 12, lineHeight: 16 },
+  prompt: { fontFamily: font.code, fontSize: scaled(12), lineHeight: scaled(16) },
   promptText: { flexShrink: 1 },
   cursor: { width: 6, height: 13, backgroundColor: t.dim },
   state: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  stateText: { fontFamily: font.chrome, fontSize: 11.5 },
+  stateText: { fontFamily: font.chrome, fontSize: scaled(11.5) },
 });

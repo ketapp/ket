@@ -6,7 +6,7 @@
 import type { AgentChoice, AgentModes, AgentSettings } from '@ket/remote';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
-import { font, t } from '../lib/theme';
+import { font, scaled, t } from '../lib/theme';
 import { Spinner } from './ui/marks';
 import { PRESSED, surface } from './ui/surface';
 import { Sheet, SheetItem, SheetList, SheetNote } from './Sheet';
@@ -149,7 +149,7 @@ export function ModelSheet({
 
 const styles = StyleSheet.create({
   group: { gap: 8 },
-  label: { fontFamily: font.proseMedium, fontSize: 13, color: t.dim },
+  label: { fontFamily: font.proseMedium, fontSize: scaled(13), color: t.dim },
   segments: { flexDirection: 'row', gap: 6, padding: 4, borderRadius: 12, ...surface.well },
   segment: {
     flex: 1,
@@ -162,6 +162,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   segmentOn: { backgroundColor: t.selection },
-  segmentText: { flexShrink: 1, fontFamily: font.prose, fontSize: 13.5, color: t.dim },
+  segmentText: { flexShrink: 1, fontFamily: font.prose, fontSize: scaled(13.5), color: t.dim },
   segmentTextOn: { fontFamily: font.proseMedium, color: t.text },
 });

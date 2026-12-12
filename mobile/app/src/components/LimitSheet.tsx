@@ -15,7 +15,7 @@ import { spentModel } from '../lib/claude-limits';
 import { clockOf, closedSheets as closed, isOver, stopSentence, waited } from '../lib/limits';
 import { reasonOf } from '../lib/text';
 import { useNow } from '../lib/usage';
-import { agentLabel, blend, font, size, t } from '../lib/theme';
+import { agentLabel, blend, font, scaled, size, t } from '../lib/theme';
 import { ChatLimit } from './ChatBar';
 import { AgentMark } from './icons';
 import { Sheet, SheetItem, SheetList, SheetNote, warm } from './Sheet';
@@ -373,10 +373,10 @@ function shortWait(ms: number): string {
 
 const styles = StyleSheet.create({
   say: { gap: 12 },
-  sentence: { fontFamily: font.proseSemibold, fontSize: 19, lineHeight: 25, color: t.text },
+  sentence: { fontFamily: font.proseSemibold, fontSize: scaled(19), lineHeight: scaled(25), color: t.text },
   wait: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   track: { flex: 1 },
-  clock: { fontFamily: font.prose, fontSize: 13, fontVariant: ['tabular-nums'], color: blend(t.text, t.quotaHot, 0.2) },
+  clock: { fontFamily: font.prose, fontSize: scaled(13), fontVariant: ['tabular-nums'], color: blend(t.text, t.quotaHot, 0.2) },
   buttons: { flexDirection: 'row', gap: 10, paddingTop: 4 },
   // Half each, whatever their words.
   half: { flexBasis: 0, flexGrow: 1, minWidth: 0, height: 56, borderRadius: 14 },
@@ -393,13 +393,13 @@ const styles = StyleSheet.create({
     paddingRight: 6,
   },
   barWords: { flex: 1, minWidth: 0, height: 44, justifyContent: 'center', gap: 1 },
-  barLabel: { fontFamily: font.proseMedium, fontSize: 12, lineHeight: 15 },
-  barWhen: { fontFamily: font.proseSemibold, fontSize: 15, lineHeight: 19, color: t.text },
+  barLabel: { fontFamily: font.proseMedium, fontSize: scaled(12), lineHeight: scaled(15) },
+  barWhen: { fontFamily: font.proseSemibold, fontSize: scaled(15), lineHeight: scaled(19), color: t.text },
   barUse: { height: 44, borderRadius: 22, paddingLeft: 8, paddingRight: 14 },
   part: { gap: 7 },
   partHead: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
-  partLabel: { fontFamily: font.proseMedium, fontSize: 12.5 },
+  partLabel: { fontFamily: font.proseMedium, fontSize: scaled(12.5) },
   preview: { maxHeight: 150, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 },
-  previewText: { fontFamily: font.prose, fontSize: 13, lineHeight: 19, color: blend(t.text, t.quotaHot, 0.12) },
+  previewText: { fontFamily: font.prose, fontSize: scaled(13), lineHeight: scaled(19), color: blend(t.text, t.quotaHot, 0.12) },
   send: { height: 52, borderRadius: 14 },
 });

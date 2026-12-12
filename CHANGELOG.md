@@ -13,8 +13,92 @@ words; no internal names, no commit hashes. ket reads this file
 
 ## Unreleased
 
+### New
+
+- On your phone, Settings › Text size draws every screen's words at Small,
+  Medium (as before), Large, Larger or Boomer. ket reopens to change it.
+- On your phone, Merge pull request grows up into a menu of the ways the
+  repository allows: merge commit, squash or rebase. Turn on Remember and
+  the button says that way from then on, so one press merges; the chevron
+  beside it brings the menu back. Remembered for each repository, on the
+  phone. Open on GitHub moves to the pull request's ⋯ menu, leaving the
+  foot to the one thing to do.
+- A new theme, Void: Desk with the lights down. Every background is pure
+  black, the text and colours are dimmer, and one neon blue is the
+  brightest thing on screen. Your phone draws in it too.
+- On your phone, a pull request no worktree has gets Address comments with
+  agent in its ⋯ menu when reviewers asked for changes or left comments
+  unresolved. ket checks its branch out in a new worktree on your Mac, gives
+  that worktree's agent the comments and opens the worktree, and what the
+  agent pushes updates the pull request.
+- On your phone, an open pull request's ⋯ menu has Start a review: leave
+  a comment on the whole pull request, and on someone else's, approve it or
+  request changes. It's posted on GitHub as your account.
+- Clicking a link in a terminal offers to open it in Safari, Brave or
+  Firefox, each shown with its own icon, when it is installed and is not
+  your default browser.
+- On your phone, a worktree's pull request has a screen of its own. Tap
+  Conversation and changes on the worktree's Pull request card. Its title,
+  commits, review and checks sit in a card at the top, and its description
+  in a card of its own, a size up. Reviews and comments follow as a chat, in
+  the order they were written, each review thread on the lines it is about,
+  and end on who merged it, or when it was closed.
+  Tap the checks to see each one and how long it took. A second tab lists the files it
+  changes, as GitHub has them, so work you haven't pushed doesn't show as
+  part of it. Each file opens its diff, and the files reviewers still have
+  threads open on are marked. It is for reading: replying comes later.
+- On your phone, Worktrees has a PRs filter: the pull requests open in your
+  projects, under each project's name, whether or not a worktree has their
+  branch. Opened by me lists the ones your GitHub account opened, such as
+  those your agents opened for you, and Open lists them all. Closed lists
+  the ones you opened that were merged or closed in the last 30 days. Each shows
+  how its checks and review stand, and opens the same pull request screen.
+  Pull requests in the owner's other repositories, ones that aren't
+  projects in ket, list under the project too, named by their repository.
+  You can merge it there, update its branch, mark it ready for review or
+  reopen it, whether or not a worktree on your Mac has its branch. Handing
+  failed checks or review comments to an agent still needs its worktree.
+  Pull the list down to ask GitHub again. A worktree's own screen lists the
+  ones you opened in its project too, three at first, so the pull requests
+  an agent opened from there are a tap away.
+- An `npm run` command in a terminal is a link: click it to run it in a
+  new tab, or copy it.
+
 ### Improved
 
+- On your phone, a table in a chat keeps its first column in place while
+  the rest scrolls sideways under it.
+- On your phone, a command you send, like /compact or /clear, shows in your
+  bubble as a code chip with its own mark. The `/` menu offers /effort to
+  Claude too.
+- On your phone, a chat scrolls on under its header, blurred and dimmed as
+  it passes, instead of stopping at its edge.
+- On your phone, a model, effort or mode you pick shows a spinner while your
+  Mac puts it in.
+- A background job's row in the sidebar no longer lights up or shows its
+  command under the pointer, and still offers Stop and Open.
+- On your phone, tapping Worktrees in the tab bar while you're on it takes
+  the list back to All from whichever filter it was on.
+- On your phone, copying a message, a code block, a background job's
+  command, or a pull request's description or comment gives a light tap.
+- Pull requests on your phone are quicker. Merging, updating, reviewing,
+  marking ready or reopening one finishes about half a second sooner, a
+  pull request opens about half a second sooner, and a project's pull
+  request list loads about a second sooner when it has to ask GitHub.
+- Merging a pull request from your phone shows it happening: the button
+  turns into a spinning "Merging into main…", then a "Merged into main"
+  note with a check and a tap, which floats away with the buttons. The
+  merge button no longer comes back for a moment before they go.
+- ket asks GitHub about your pull requests far less often. A project is
+  checked every minute while its checks are running or you're looking at
+  it, on your Mac or your phone, and every ten minutes once everything has
+  settled. Closed pull requests and a repository's merge settings are
+  asked for now and then instead of every minute.
+- On your phone, the blocks that show how a change splits between lines
+  added and lines removed are squares.
+- On your phone, a worktree's terminals are tabs in a row under the bar,
+  underlined like the filter on Worktrees, in place of the boxed strip
+  beside Back. The bar names the worktree again, and a long row scrolls.
 - Closing a file with unsaved changes asks first, with the usual Save,
   Don't Save and Cancel. A new file that has never been saved asks whether
   to save it, and Save goes on to ask where. Close Others and its siblings
@@ -43,6 +127,43 @@ words; no internal names, no commit hashes. ket reads this file
 
 ### Fixed
 
+- On your phone, the sheet that says an agent ran out of usage closes again
+  with Close or Wait for it, so you can leave its chat.
+- On your phone, the Compacting conversation line no longer cuts off its
+  last letter.
+- On your phone, your own snippets show over the chat's box every time.
+  A chat opened while the phone was still connecting to your Mac showed only
+  the built-in replies until you opened it again.
+- A Claude session whose subagents ran into a usage limit with it no longer
+  reads as working once it stops, so you can switch its model and carry on,
+  on your phone or your Mac.
+- On your phone, a message to Codex is sent again. Since Codex 0.174 it sat
+  in Codex's box unsent, and the chat said it wasn't delivered.
+- On your phone, a worktree's Pull requests card and the PRs filter show
+  what they last read at once, instead of loading again each visit. They
+  read again each minute while you look, and as soon as you merge one, so
+  a pull request merged anywhere shows as merged.
+- On your phone, a pull request you just merged or closed shows as Merged or
+  Closed in the lists, instead of still open with its checks passed.
+- A project your GitHub account can't see says so, instead of GitHub's
+  "Could not resolve to a Repository".
+- On your phone, a chat you come back to after its session has run on for
+  a long while opens on its newest messages. Before, it replayed everything
+  said since you last looked, a little at a time, for minutes.
+- Codex's usage shows when ket is opened from the Dock or Finder. Before, it
+  said usage was unavailable if Codex was installed somewhere only your
+  terminal looks, such as `~/.local/bin`.
+- The question before clearing a worktree's build output stays short. It
+  names up to three folders and counts the rest, a deeply nested folder's
+  long path is no longer spelled out, and a long branch name is shortened.
+- In a project's settings, a long repository name under GitHub account sits
+  on its own line, lined up with the words above it, instead of wrapping
+  under the check mark.
+- A permission prompt from one of Claude's subagents, including one
+  running in the background, can be answered from your phone. Before, the
+  phone said the worktree was waiting on you but had nothing to answer.
+- Address comments with agent could fail to read a pull request's review
+  comments, on your Mac and on your phone, and hand the agent nothing.
 - When Claude runs out of one model, such as Fable, ket says which model
   and offers your other models first: Switch model on your phone, and a
   choice of model in the question on your Mac. Before, it read as Claude

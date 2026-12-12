@@ -29,7 +29,7 @@ import {
   Screen,
   Segmented,
   TabBar,
-  TabStrip,
+  Tabs,
   Tag,
   Toggle,
   Value,
@@ -202,17 +202,17 @@ describe('shared UI controls', () => {
     await usage.unmount();
   });
 
-  test('a tab strip scrolls to the chosen tab, fades where there is more, and names a state', async () => {
+  test('a row of tabs scrolls to the chosen tab, fades where there is more, and names a state', async () => {
     const change = jest.fn();
     const tabs = [
-      { key: 'a', label: 'Claude', icon: <Text>c</Text> },
-      { key: 'b', label: 'npm run start' },
-      { key: 'c', label: 'Review changes', icon: <Text>x</Text>, state: { word: 'running', color: '#4cd08a' } },
+      { key: 'a', label: 'Claude', name: 'Claude', icon: () => <Text>c</Text> },
+      { key: 'b', label: 'npm run start', name: 'npm run start' },
+      { key: 'c', label: 'Review changes', name: 'Review changes, running', icon: () => <Text>x</Text> },
     ];
     // React Native's ScrollView mock keeps one scrollTo for every instance.
     const scrollTo = jest.mocked(ScrollView.prototype.scrollTo);
     scrollTo.mockClear();
-    const view = await render(<TabStrip label="Terminals in main" tabs={tabs} value="c" onChange={change} />);
+    const view = await render(<Tabs label="Terminals in main" tabs={tabs} value="c" onChange={change} />);
     const [strip] = view.container.queryAll((x) => x.type === 'RCTScrollView');
     // The fades are the strip's only views that let touches through.
     const fades = () => view.container.queryAll((x) => x.props.pointerEvents === 'none').length;
@@ -239,7 +239,7 @@ describe('shared UI controls', () => {
     expect(scrollTo).toHaveBeenCalledTimes(1);
 
     // A new choice glides back to the first tab.
-    await view.rerender(<TabStrip label="Terminals in main" tabs={tabs} value="a" onChange={change} />);
+    await view.rerender(<Tabs label="Terminals in main" tabs={tabs} value="a" onChange={change} />);
     expect(scrollTo).toHaveBeenLastCalledWith({ x: 0, animated: true });
     await fireEvent.scroll(strip, { nativeEvent: { contentOffset: { x: 0 } } });
     expect(fades()).toBe(1);

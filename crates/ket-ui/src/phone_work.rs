@@ -59,6 +59,9 @@ impl Shell {
             let id = ket_core::id::WorktreeId::from(worktree.as_str());
             self.fix_checks_from_phone(req, id, prompt, cx);
         }
+        while let Some(asked) = ket_core::host::take_phone_pull_request() {
+            self.address_pull_request_from_phone(asked, cx);
+        }
         while let Some(delete) = ket_core::host::take_phone_delete() {
             self.delete_worktree_from_phone(delete, cx);
         }
@@ -249,6 +252,47 @@ impl Shell {
             },
             cx,
         );
+    }
+
+    /// A phone's Address comments with agent for a pull request no worktree
+    /// has: a worktree on the pull request's own branch, made off this thread
+    /// as [`Self::start_work`] makes one, then landed in and its agent given
+    /// the comments. The host hears once the agent has them, or why not.
+    fn address_pull_request_from_phone(
+        &mut self,
+        asked: ket_core::host::PhonePullRequest,
+        cx: &mut Context<Self>,
+    ) {
+        let project = ProjectId::from(asked.project.as_str());
+        let name = self.project_name(&project).unwrap_or_default();
+        self.toast(
+            Tone::Info,
+            format!("Checking out {} in {name} from your phone…", asked.branch),
+            cx,
+        );
+        let branch = asked.branch.clone();
+        let created = cx.background_executor().spawn(async move {
+            let workspace = Workspace::open()?;
+            ket_core::address_comments::check_out(&workspace, &project, &branch)
+        });
+        cx.spawn(async move |shell: WeakEntity<Shell>, cx| {
+            let created = created.await;
+            let _ = shell.update(cx, |shell, cx| match created {
+                Ok(created) => {
+                    expect_phone(&created.id, asked.req);
+                    shell.land_work(created.id, None, asked.prompt, Vec::new(), cx);
+                }
+                Err(error) => {
+                    ket_core::host::finish_phone_fix_checks(asked.req, Some(error.to_string()));
+                    shell.toast(
+                        Tone::Error,
+                        format!("Couldn't check out {} in {name}: {error}", asked.branch),
+                        cx,
+                    );
+                }
+            });
+        })
+        .detach();
     }
 
     fn project_name(&self, project: &ProjectId) -> Option<String> {
@@ -966,14 +1010,41 @@ fn take_run(worktree: &ket_core::id::WorktreeId) -> Option<(String, u64)> {
     Some((id, due_ms))
 }
 
-/// Its prompt or command reached it: the run goes on, and the host follows it.
+/// Phones waiting to hear that the agent of a worktree made for their pull
+/// request has its comments, by that worktree: the host's request to answer.
+static PHONE_ASKS: std::sync::Mutex<Vec<(ket_core::id::WorktreeId, u64)>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn expect_phone(worktree: &ket_core::id::WorktreeId, req: u64) {
+    if let Ok(mut asks) = PHONE_ASKS.lock() {
+        asks.retain(|(held, _)| held != worktree);
+        asks.push((worktree.clone(), req));
+    }
+}
+
+/// Answers the phone waiting on `worktree`'s agent, when one is: why it did
+/// not get its prompt, or `None` once it has.
+fn answer_phone(worktree: &ket_core::id::WorktreeId, why: Option<&str>) {
+    let req = PHONE_ASKS.lock().ok().and_then(|mut asks| {
+        let at = asks.iter().position(|(held, _)| held == worktree)?;
+        Some(asks.remove(at).1)
+    });
+    if let Some(req) = req {
+        ket_core::host::finish_phone_fix_checks(req, why.map(str::to_owned));
+    }
+}
+
+/// Its prompt or command reached it: the run goes on, and the host follows
+/// it. A phone waiting on it hears so.
 fn delivered(worktree: &ket_core::id::WorktreeId) {
     let _ = take_run(worktree);
+    answer_phone(worktree, None);
 }
 
 /// It never did: the run ends as failed, `why`, rather than going quiet and
-/// reading as done.
+/// reading as done, and a phone waiting on it is told why.
 fn undelivered(worktree: &ket_core::id::WorktreeId, why: &str) {
+    answer_phone(worktree, Some(why));
     if let Ok(root) = ket_core::paths::automations_dir() {
         undelivered_in(&root, worktree, why);
     }

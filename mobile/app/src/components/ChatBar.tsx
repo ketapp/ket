@@ -9,7 +9,7 @@ import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import { Aside, Changes, Check, Clipboard as ClipboardGlyph, Exclaim, Gauge, Loader, TerminalWindow } from './icons';
 import { SessionPill, type SessionPicks } from './SessionPicks';
 import { Bar, Button, IconCluster, Pill } from './ui';
-import { font, size, t, tint } from '../lib/theme';
+import { font, scaled, size, t, tint } from '../lib/theme';
 import { surface } from './ui/surface';
 
 export function ChatBar({
@@ -194,6 +194,6 @@ const styles = StyleSheet.create({
   // The pill's own height and corner, solid.
   jobs: { borderRadius: 14, backgroundColor: t.backdrop },
   words: { flexShrink: 1, gap: 8, paddingVertical: 2.5 },
-  text: { fontFamily: font.proseMedium, fontSize: 13.5, lineHeight: 19, color: t.text },
+  text: { fontFamily: font.proseMedium, fontSize: scaled(13.5), lineHeight: scaled(19), color: t.text },
   settings: { height: 34, paddingHorizontal: 14, alignSelf: 'flex-start' },
 });

@@ -275,7 +275,8 @@ pub enum Request {
     /// The result of handing a phone's failed checks to an agent. The host
     /// waits for this before answering the phone.
     FixChecksResult {
-        /// The request named in [`Reply::FixChecks`].
+        /// The request named in [`Reply::FixChecks`] or
+        /// [`Reply::AddressPullRequest`].
         req: u64,
         /// Why the agent could not be started, or `None` once it has the
         /// prompt.
@@ -971,6 +972,22 @@ pub enum Reply {
         /// What the agent is told — see [`crate::checks::hand_over`].
         prompt: String,
     },
+    /// A phone asked for a pull request's review comments to go to an agent
+    /// when no worktree has its branch: a worktree on that branch, made by
+    /// [`crate::address_comments::check_out`] and landed in as a phone's
+    /// [`Reply::StartWork`] is, its agent given the comments. Sent to one
+    /// window, which answers as for [`Reply::FixChecks`].
+    AddressPullRequest {
+        /// Used to return the result once the agent has the prompt.
+        req: u64,
+        /// The project's id.
+        project: String,
+        /// The pull request's branch.
+        branch: String,
+        /// What the agent is told — see
+        /// [`crate::address_comments::hand_over_pull_request`].
+        prompt: String,
+    },
     /// A phone's comments on a worktree's diff, for its agent, as the Review
     /// section's Send to agent sends them. Sent to one window, which writes
     /// them into one message and types it into the agent.
@@ -1015,6 +1032,13 @@ pub enum Reply {
     /// — a phone pinned one — so the sidebar is to be read again. Sent to
     /// every window.
     WorktreesChanged,
+    /// A phone opened a worktree, or its pull request, so its project's pull
+    /// requests are worth reading every minute for a while. Sent to every
+    /// window; one from before this ignores it.
+    PhoneLooked {
+        /// The worktree's id.
+        worktree: String,
+    },
     /// The answer to [`Request::Pairings`]; empty when phones are off.
     Pairings {
         /// Waiting, oldest first.

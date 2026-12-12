@@ -38,7 +38,12 @@ use crate::ui::toast::Tone;
 use crate::worktree_menu::WorktreeTarget;
 
 /// How many directories the dialog names before it stops listing them.
-const LISTED: usize = 6;
+const LISTED: usize = 3;
+
+/// The longest name the sentence carries whole. A directory CMake mirrors
+/// from an absolute path runs to three lines on its own, so a longer one is
+/// counted in "N more", and a longer branch is cut.
+const NAME_CHARS: usize = 40;
 
 /// The "are you sure" step before build output is removed.
 pub(crate) struct ClearBuildConfirm {
@@ -295,7 +300,7 @@ impl Shell {
         // Two type sizes, two lines. The directories are still named one by
         // one — see the module docs on why the reader is shown them rather
         // than asked to trust the config list that found them — but inside
-        // the sentence, up to `LISTED` of them.
+        // the sentence, up to `LISTED` of the short ones.
         //
         // The identifiers are picked out in the primary ink rather than a
         // second face: a text run can carry a colour and a weight but not a
@@ -308,21 +313,39 @@ impl Shell {
             sentence.push_str(text);
             names.push(start..sentence.len());
         };
-        let shown = confirm.plan.len().min(LISTED);
-        for (index, item) in confirm.plan.iter().take(shown).enumerate() {
+        let mut shown: Vec<String> = confirm
+            .plan
+            .iter()
+            .map(|item| item.path.as_str())
+            .filter(|path| path.chars().count() <= NAME_CHARS)
+            .take(LISTED)
+            .map(str::to_owned)
+            .collect();
+        // Every path long: the largest by its own name, under an ellipsis.
+        if shown.is_empty()
+            && let Some(first) = confirm.plan.first()
+        {
+            let leaf = first.path.rsplit(['/', '\\']).next().unwrap_or(&first.path);
+            shown.push(format!("\u{2026}/{leaf}"));
+        }
+        let more = confirm.plan.len() - shown.len();
+        for (index, path) in shown.iter().enumerate() {
             if index > 0 {
-                let last = index + 1 == confirm.plan.len();
+                let last = more == 0 && index + 1 == shown.len();
                 sentence.push_str(if last { " and " } else { ", " });
             }
-            name(&mut sentence, &item.path);
+            name(&mut sentence, path);
         }
-        if confirm.plan.len() > shown {
-            let more = confirm.plan.len() - shown;
+        if more > 0 {
             sentence.push_str(&format!(" and {more} more"));
         }
         sentence.push_str(" from ");
-        name(&mut sentence, &confirm.target.branch);
-        sentence.push_str(". ");
+        name(&mut sentence, &cut(&confirm.target.branch));
+        sentence.push_str(if sentence.ends_with('\u{2026}') {
+            " "
+        } else {
+            ". "
+        });
         match kept {
             Some(kept) => sentence.push_str(&format!(
                 "The {} checkout and anything tracked or uncommitted stay.",
@@ -371,4 +394,17 @@ impl Shell {
             .into_any_element(),
         )
     }
+}
+
+/// A branch short enough for the sentence: cut at the last word that fits.
+fn cut(branch: &str) -> String {
+    let Some((at, _)) = branch.char_indices().nth(NAME_CHARS) else {
+        return branch.to_owned();
+    };
+    let head = &branch[..at];
+    let head = head
+        .rfind(['-', '/', '_'])
+        .filter(|&word| word > 0)
+        .map_or(head, |word| &head[..word]);
+    format!("{head}\u{2026}")
 }

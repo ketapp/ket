@@ -10,7 +10,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { reachesAway } from '../lib/address-kind';
 import type { ConnectionState, HostConnection } from '../lib/connection';
 import { useHostState } from '../lib/hosts';
-import { font, size, t } from '../lib/theme';
+import { font, scaled, size, t } from '../lib/theme';
 import { surface } from './ui/surface';
 import { Banner, Button, Prose } from './ui';
 import { sentence } from '../lib/text';
@@ -100,23 +100,23 @@ const styles = StyleSheet.create({
   quiet: { padding: 8 },
   head: { flexDirection: 'row', alignItems: 'baseline', gap: 10 },
   title: { flex: 1, fontFamily: font.proseSemibold, fontSize: size.body, color: t.text },
-  meta: { fontFamily: font.chrome, fontSize: 11.5, color: t.dim },
-  error: { fontFamily: font.chrome, fontSize: 12.5, lineHeight: 18, color: t.text },
+  meta: { fontFamily: font.chrome, fontSize: scaled(11.5), color: t.dim },
+  error: { fontFamily: font.chrome, fontSize: scaled(12.5), lineHeight: scaled(18), color: t.text },
   checks: { gap: 8 },
   check: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
   num: {
     width: 20,
     height: 20,
-    lineHeight: 20,
+    lineHeight: scaled(20),
     borderRadius: 5,
     overflow: 'hidden',
     textAlign: 'center',
     ...surface.well,
     fontFamily: font.chrome,
-    fontSize: 11,
+    fontSize: scaled(11),
     color: t.text,
   },
-  checkText: { flex: 1, fontFamily: font.prose, fontSize: size.detail, lineHeight: 19, color: t.dim },
+  checkText: { flex: 1, fontFamily: font.prose, fontSize: size.detail, lineHeight: scaled(19), color: t.dim },
   address: { fontFamily: font.chrome, color: t.text },
   actions: { flexDirection: 'row', gap: 8 },
   grow: { flex: 1 },

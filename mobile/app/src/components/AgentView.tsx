@@ -13,7 +13,7 @@ import { everyWorktree } from '../lib/activity';
 import type { HostConnection } from '../lib/connection';
 import { useHost, useHostState } from '../lib/hosts';
 import { reasonOf } from '../lib/text';
-import { font, size, t } from '../lib/theme';
+import { font, scaled, size, t } from '../lib/theme';
 import { PRESSED, surface } from './ui/surface';
 import { ChevronDown, Send, TerminalWindow } from './icons';
 import { KeyboardLift } from './KeyboardLift';
@@ -279,7 +279,7 @@ const styles = StyleSheet.create({
   },
   groupName: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   groupNameText: { fontFamily: font.proseMedium, fontSize: size.detail },
-  groupCount: { fontFamily: font.chrome, fontSize: 12, color: t.faint },
+  groupCount: { fontFamily: font.chrome, fontSize: scaled(12), color: t.faint },
   when: { fontSize: size.detail, marginRight: 4 },
   more: {
     flexDirection: 'row',

@@ -9,7 +9,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { HostConnection } from '../lib/connection';
 import { useHostState } from '../lib/hosts';
-import { font, size, t } from '../lib/theme';
+import { font, scaled, size, t } from '../lib/theme';
 import { surface } from './ui/surface';
 import { hostOf, STUCK_MS, useWaited } from './ConnectionHelp';
 import { Ping } from './Ping';
@@ -70,9 +70,9 @@ const styles = StyleSheet.create({
   // buttons read better with room at the sides than run to the card edge.
   stuck: { gap: 18, paddingTop: 6, paddingHorizontal: 14 },
   words: { alignItems: 'center', gap: 8, paddingHorizontal: 22 },
-  title: { fontFamily: font.proseSemibold, fontSize: 19, color: t.text, textAlign: 'center' },
-  meta: { fontFamily: font.chrome, fontSize: 12, color: t.dim },
-  sentence: { marginTop: 6, fontFamily: font.prose, fontSize: 13, lineHeight: 19, color: t.dim, textAlign: 'center' },
+  title: { fontFamily: font.proseSemibold, fontSize: scaled(19), color: t.text, textAlign: 'center' },
+  meta: { fontFamily: font.chrome, fontSize: scaled(12), color: t.dim },
+  sentence: { marginTop: 6, fontFamily: font.prose, fontSize: scaled(13), lineHeight: scaled(19), color: t.dim, textAlign: 'center' },
   address: {
     height: 32,
     flexDirection: 'row',

@@ -13,6 +13,12 @@
 //! ends the subagent's turn, never the lead's. One prompt to a tab, the one
 //! Codex has on screen: a subagent's asked while the lead's is up waits in
 //! the terminal.
+//!
+//! Claude draws a subagent's prompt as its lead's own menu too, foreground
+//! or background, and it had the same row and no card. Its lead can end its
+//! turn under a background subagent's prompt, so the tab is idle once that
+//! is answered. A refusal from the phone is the lead's own refusal: a
+//! foreground subagent runs on its lead's turn, and Escape ends both.
 
 use crate::agent_hooks::{HookEvent, HookReport, PermissionQuestion};
 use crate::agent_status::{
@@ -33,6 +39,10 @@ pub(crate) struct Asker {
     /// A prompt of the lead's own, which Codex queues behind the one on
     /// screen and shows once it is answered.
     queued: Option<PermissionQuestion>,
+    /// Another subagent asked after this one, before the lead did: its
+    /// prompt is the next on screen, so one the lead asks is not kept for a
+    /// phone to answer with the other's keys.
+    behind: bool,
     /// Missing from the last screen read — see [`screen`].
     unseen: bool,
 }
@@ -40,8 +50,24 @@ pub(crate) struct Asker {
 /// Takes a report subagent `child` sent: its prompt going up, or word that
 /// it has gone.
 pub(crate) fn child(entry: &mut PaneAgentStatus, child: &str, report: &HookReport) {
-    if !crate::agents::harness(&report.agent).eq_ignore_ascii_case("codex") {
+    let harness = crate::agents::harness(&report.agent);
+    if !harness.eq_ignore_ascii_case("codex") && !harness.eq_ignore_ascii_case("claude") {
         return;
+    }
+    // A Claude subagent reports with its lead's session. One from another —
+    // a session the tab has moved on from, a background job that inherited
+    // the tab — has its prompt somewhere other than this screen.
+    if harness.eq_ignore_ascii_case("claude")
+        && entry.session.is_some()
+        && report.session != entry.session
+    {
+        return;
+    }
+    if report.event == HookEvent::PermissionRequest
+        && asker(entry).is_some_and(|asker| asker.child != child)
+        && let Some(asker) = entry.codex_asker.as_mut()
+    {
+        asker.behind |= asker.queued.is_none();
     }
     if asker(entry).is_some_and(|asker| asker.child == child)
         && let Some(asked) = entry.question.clone()
@@ -106,6 +132,7 @@ pub(crate) fn child(entry: &mut PaneAgentStatus, child: &str, report: &HookRepor
             note: entry.note.take(),
             mutating_git: std::mem::take(&mut entry.mutating_git),
             queued: None,
+            behind: false,
             unseen: false,
         });
         entry.question = Some(question);
@@ -128,9 +155,25 @@ pub(crate) fn lead(entry: &mut PaneAgentStatus, report: &HookReport) -> bool {
         HookEvent::PermissionRequest => {
             if let (Some(asker), Some(question)) =
                 (entry.codex_asker.as_mut(), report.question.as_deref())
+                && !asker.behind
             {
                 asker.queued.get_or_insert_with(|| question.clone());
             }
+        }
+        // Its turn ending, or going quiet, under the prompt: once that is
+        // answered it is idle, with nothing left of that turn to ask. Unless
+        // the stop's inventory says the subagent went, prompt and all.
+        HookEvent::Stop | HookEvent::StopFailure | HookEvent::Idle => {
+            if !entry.roster.blocked() {
+                return false;
+            }
+            if let Some(asker) = entry.codex_asker.as_mut() {
+                asker.state = AgentState::Idle;
+                asker.note.clone_from(&report.note);
+                asker.mutating_git = false;
+                asker.queued = None;
+            }
+            entry.unread |= report.event != HookEvent::Idle;
         }
         _ => return false,
     }
@@ -148,6 +191,11 @@ pub(crate) fn answered(entry: &mut PaneAgentStatus, allowed: bool, now_ms: u64) 
     let Some(child) = asker(entry).map(|asker| asker.child.clone()) else {
         return false;
     };
+    // The lead's own refusal, which the caller takes — see the module docs.
+    if !allowed && crate::agents::harness(&entry.agent).eq_ignore_ascii_case("claude") {
+        entry.codex_asker = None;
+        return false;
+    }
     let Some(question) = entry.question.clone() else {
         return false;
     };
@@ -398,7 +446,7 @@ mod tests {
     }
 
     #[test]
-    fn claudes_subagents_and_a_second_prompt_are_left_alone() {
+    fn a_second_prompt_is_left_alone_and_claudes_subagents_ask_too() {
         // The lead's own prompt is up: a subagent's waits in the terminal.
         let mut store = StatusStore::new(1);
         store.report(&asks(false, "git push", 0), |_| true);
@@ -415,11 +463,16 @@ mod tests {
             Some("git push")
         );
 
-        // Claude's subagent stays a row that reads blocked.
+        // Claude's subagent's prompt is the tab's, as Codex's is.
         let mut store = StatusStore::new(1);
         let mut kid = asks(true, "cargo test", 100);
         kid.agent = "claude".to_owned();
         store.report(&kid, |_| true);
-        assert!(store.get("p1").unwrap().question.is_none());
+        let pane = store.get("p1").unwrap();
+        assert_eq!(pane.state, AgentState::AwaitingPermission);
+        assert_eq!(
+            pane.question.as_ref().unwrap().subject.as_deref(),
+            Some("cargo test")
+        );
     }
 }

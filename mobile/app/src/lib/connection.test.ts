@@ -16,6 +16,7 @@ jest.mock('@ket/remote', () => ({
   AddressCommentsSchema: 'addressComments',
   FixChecksSchema: 'fixChecks',
   MergePullRequestSchema: 'mergePullRequest',
+  PullRequestSummary_State: { OPEN: 0, CLOSED: 1, MERGED: 2 },
   ReadyPullRequestSchema: 'readyPullRequest',
   ReopenPullRequestSchema: 'reopenPullRequest',
   PinWorktreeSchema: 'pinWorktree',

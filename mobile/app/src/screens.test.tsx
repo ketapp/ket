@@ -172,6 +172,8 @@ const connection = (projects: object[], usage: object[] = []): FakeConnection =>
     changes: jest.fn(async () => ({ base: 'main', error: '', files: [] })),
     answer: jest.fn(async () => null),
     merge: jest.fn(async () => null),
+    pullRequests: jest.fn(async () => ({ projects: [], mine: true, closed: false })),
+    pullRequestsKept: jest.fn(() => null),
     retry: jest.fn(),
     id: 'host',
     displayAddress: 'ws://studio.local:7979',

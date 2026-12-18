@@ -42,6 +42,7 @@ mod backlog;
 mod blackout;
 mod conversation;
 mod keys;
+mod live_activity;
 mod notices;
 mod places;
 mod pull_lists;
@@ -438,6 +439,9 @@ pub(super) struct Phones {
     /// What the snapshots have said, for telling what's news to a phone
     /// that isn't connected — see [`notices`].
     notices: Mutex<notices::Notices>,
+    /// Each away phone's Live Activity, as this Mac last moved it — see
+    /// [`live_activity`].
+    live_activities: Mutex<live_activity::Activities>,
     /// The blackout hours, as last read — see [`blackout`].
     blackout: Mutex<blackout::Watch>,
 }
@@ -476,8 +480,10 @@ pub struct DeviceInfo {
 
 impl Phones {
     /// Sends every connected phone a new snapshot, if anything in it changed
-    /// since the last one, and every registered phone that isn't connected
-    /// what's news in it — see [`notices`]. With neither, builds nothing.
+    /// since the last one, every registered phone that isn't connected
+    /// what's news in it — see [`notices`] — and every phone that asked for
+    /// its Live Activity that — see [`live_activity`]. With none, builds
+    /// nothing.
     fn tick(self: &Arc<Self>, host: &Host) {
         // First, so a blackout beginning ends its sessions before they are
         // counted below.
@@ -532,6 +538,7 @@ impl Phones {
             } else {
                 self.push(&due, &settings, shut.is_some());
             }
+            self.keep_activities(&snapshot, &settings, shut.as_ref());
         }
         if feeds.is_empty() {
             return;
@@ -944,6 +951,7 @@ pub(super) fn start(host: Arc<Host>, relay: Relay) -> Result<Arc<Phones>> {
         pushes: Mutex::new(pushes),
         push_settings: Mutex::new(push::Settings::from_config(&config.phones)),
         notices: Mutex::new(notices::Notices::default()),
+        live_activities: Mutex::default(),
         blackout: Mutex::new(blackout::Watch::load()),
     });
     let own = Target {

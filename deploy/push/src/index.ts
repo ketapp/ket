@@ -57,7 +57,36 @@ interface Push {
   collapse_id?: string;
   /** Groups notifications on the phone: one thread per project. */
   thread_id?: string;
+  /** Present when this goes to ket's Live Activity rather than as a notification:
+   * `token` is then the activity's own update token, or the phone's
+   * push-to-start token for a start. */
+  activity?: ActivityPush;
 }
+
+/** What a Live Activity push does, as ActivityKit takes it. The view itself
+ * is the ciphertext, which the phone's widget opens. */
+interface ActivityPush {
+  event: "start" | "update" | "end";
+  /** When the Mac made it, in seconds: ActivityKit drops one older than what it shows. */
+  timestamp: number;
+  /** 10 lights the phone up for something that needs a person; 5 is quiet, and
+   * Apple holds a priority-10 budget against each app. */
+  priority: 5 | 10;
+  /** The Mac the activity follows, as the phone names it. A start only. */
+  host?: string;
+  /** When an ended activity leaves the Lock Screen, in seconds. An end only. */
+  dismissal?: number;
+}
+
+/** How long Apple keeps trying a Live Activity push: one an hour late shows
+ * a state long gone. */
+const KEEP_ACTIVITY_FOR_SECONDS = 60 * 60;
+
+/** The Swift type ActivityKit starts an activity of, as the app declares it. */
+const ATTRIBUTES_TYPE = "KetActivityAttributes";
+
+/** The alert a push-to-start carries: Apple wants one, and it says nothing. */
+const ACTIVITY_ALERT = { title: "ket", body: "An agent is at work" };
 
 /** The provider token, signed once per window — see TOKEN_WINDOW_SECONDS.
  * Module-level because it is shared by every request, not any one's state. */
@@ -94,24 +123,15 @@ export default {
 /** Sends `push` to Apple and says what Apple said, in terms the Mac acts on:
  * 410 means drop the token, 429 means slow down, 502 means try once more. */
 async function forward(push: Push, jwt: string, env: Env): Promise<Response> {
-  const aps: Record<string, unknown> = { alert: ALERT, sound: "default", "mutable-content": 1 };
-  if (push.thread_id) aps["thread-id"] = push.thread_id;
-  const headers: Record<string, string> = {
-    authorization: `bearer ${jwt}`,
-    "apns-topic": env.BUNDLE_ID,
-    "apns-push-type": "alert",
-    "apns-priority": "10",
-    "apns-expiration": String(Math.floor(Date.now() / 1000) + KEEP_FOR_SECONDS),
-    "content-type": "application/json",
-  };
-  if (push.collapse_id) headers["apns-collapse-id"] = push.collapse_id;
+  const { headers, payload } = push.activity ? activityRequest(push, push.activity, env) : alertRequest(push, env);
+  headers.authorization = `bearer ${jwt}`;
 
   let answer: Response;
   try {
     answer = await fetch(`${APNS_HOSTS[push.environment]}/3/device/${push.token}`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ aps, e: push.ciphertext }),
+      body: JSON.stringify(payload),
     });
   } catch (e) {
     console.error(JSON.stringify({ message: "apns unreachable", error: e instanceof Error ? e.message : String(e) }));
@@ -135,6 +155,55 @@ async function forward(push: Push, jwt: string, env: Env): Promise<Response> {
     console.error(JSON.stringify({ message: "apns refused the provider token", reason }));
   }
   return json(502, { error: reason });
+}
+
+/** What Apple is sent: its headers, less the provider token, and the payload. */
+interface ApnsRequest {
+  headers: Record<string, string>;
+  payload: Record<string, unknown>;
+}
+
+/** A notification: the generic alert, with the ciphertext beside it for the
+ * phone's notification extension to open. */
+function alertRequest(push: Push, env: Env): ApnsRequest {
+  const aps: Record<string, unknown> = { alert: ALERT, sound: "default", "mutable-content": 1 };
+  if (push.thread_id) aps["thread-id"] = push.thread_id;
+  const headers: Record<string, string> = {
+    "apns-topic": env.BUNDLE_ID,
+    "apns-push-type": "alert",
+    "apns-priority": "10",
+    "apns-expiration": String(Math.floor(Date.now() / 1000) + KEEP_FOR_SECONDS),
+    "content-type": "application/json",
+  };
+  if (push.collapse_id) headers["apns-collapse-id"] = push.collapse_id;
+  return { headers, payload: { aps, e: push.ciphertext } };
+}
+
+/** A Live Activity push: the ciphertext is the activity's whole content
+ * state, which the phone's widget opens. Apple sees which way it goes,
+ * start, update or end, and nothing it says. */
+function activityRequest(push: Push, activity: ActivityPush, env: Env): ApnsRequest {
+  const aps: Record<string, unknown> = {
+    timestamp: activity.timestamp,
+    event: activity.event,
+    "content-state": { sealed: push.ciphertext },
+  };
+  if (activity.event === "start") {
+    aps["attributes-type"] = ATTRIBUTES_TYPE;
+    aps.attributes = { host: activity.host };
+    aps.alert = ACTIVITY_ALERT;
+  }
+  if (activity.event === "end" && activity.dismissal !== undefined) aps["dismissal-date"] = activity.dismissal;
+  return {
+    headers: {
+      "apns-topic": `${env.BUNDLE_ID}.push-type.liveactivity`,
+      "apns-push-type": "liveactivity",
+      "apns-priority": String(activity.priority),
+      "apns-expiration": String(Math.floor(Date.now() / 1000) + KEEP_ACTIVITY_FOR_SECONDS),
+      "content-type": "application/json",
+    },
+    payload: { aps },
+  };
 }
 
 /** The provider token for this window, signed with the APNs key (ES256). */
@@ -169,9 +238,10 @@ function parse(body: string): Push | string {
   }
   if (typeof raw !== "object" || raw === null) return "not_an_object";
   const said = raw as Record<string, unknown>;
-  const { token, environment, ciphertext, collapse_id, thread_id } = said;
-  // A token is 32 bytes today; Apple says it may grow, so up to 100.
-  if (typeof token !== "string" || !/^[0-9a-fA-F]{64,200}$/.test(token)) return "bad_token";
+  const { token, environment, ciphertext, collapse_id, thread_id, activity } = said;
+  // A device token is 32 bytes today, and Apple says it may grow; a Live
+  // Activity's tokens run longer. Up to 128 bytes.
+  if (typeof token !== "string" || !/^[0-9a-fA-F]{64,256}$/.test(token)) return "bad_token";
   if (environment !== "sandbox" && environment !== "production") return "bad_environment";
   if (
     typeof ciphertext !== "string" ||
@@ -183,13 +253,40 @@ function parse(body: string): Push | string {
   }
   if (!optionalId(collapse_id)) return "bad_collapse_id";
   if (!optionalId(thread_id)) return "bad_thread_id";
+  const live = activity === undefined ? undefined : parseActivity(activity);
+  if (typeof live === "string") return live;
   return {
     token: token.toLowerCase(),
     environment,
     ciphertext,
     collapse_id: collapse_id as string | undefined,
     thread_id: thread_id as string | undefined,
+    activity: live,
   };
+}
+
+/** Checks a Live Activity push's `activity`; a string says what was wrong with it. */
+function parseActivity(raw: unknown): ActivityPush | string {
+  if (typeof raw !== "object" || raw === null) return "bad_activity";
+  const { event, timestamp, priority, host, dismissal } = raw as Record<string, unknown>;
+  if (event !== "start" && event !== "update" && event !== "end") return "bad_activity_event";
+  if (!seconds(timestamp)) return "bad_activity_timestamp";
+  if (priority !== 5 && priority !== 10) return "bad_activity_priority";
+  // The host goes into the activity's attributes as it is: only an id's characters.
+  if (event === "start" && (typeof host !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(host))) return "bad_activity_host";
+  if (dismissal !== undefined && !seconds(dismissal)) return "bad_activity_dismissal";
+  return {
+    event,
+    timestamp,
+    priority,
+    host: event === "start" ? (host as string) : undefined,
+    dismissal: event === "end" ? (dismissal as number | undefined) : undefined,
+  };
+}
+
+/** A whole number of seconds since the epoch, within a day of now. */
+function seconds(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && Math.abs(value - Date.now() / 1000) < 24 * 60 * 60;
 }
 
 /** Absent, or short visible ASCII: it goes into a header as it is. */

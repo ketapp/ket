@@ -536,8 +536,13 @@ export function ButtonMenu({
   const shape = useAnimatedStyle(() => {
     const g = grow.get();
     const l = land.get();
-    const mix = (a: number, b: number, k: number) => a + (b - a) * k;
-    const at = (a: number, b: number, c: number) => mix(mix(a, b, g), c, l);
+    // One helper that reads `g` and `l`: a helper that read nothing of the
+    // worklet's was lifted out of it by the React Compiler, into a function
+    // the UI thread can't call, and the release build crashed on Merge.
+    const at = (a: number, b: number, c: number) => {
+      const grown = a + (b - a) * g;
+      return grown + (c - grown) * l;
+    };
     const fill = l > 0 ? [surface.float.backgroundColor, t.accent] : [t.accent, surface.float.backgroundColor];
     const edge = l > 0 ? [surface.float.borderColor, t.accent] : [t.accent, surface.float.borderColor];
     return {

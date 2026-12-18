@@ -27,7 +27,10 @@ pub(super) fn conversation_from_phone(
             host,
             &phone.phones.places(),
             ask.terminal_id,
-            ask.after,
+            Span {
+                after: ask.after,
+                before: ask.before,
+            },
             &ask.session,
             listed.is_some(),
         )),
@@ -170,8 +173,16 @@ fn attached_session(
     Some((session, transcript))
 }
 
-/// What the agent in terminal `terminal_id` has said since cursor `after` of
-/// its session — see `crate::conversation`: the session its hooks named for
+/// Where in a session a phone asks to read: on from cursor `after`, or,
+/// when `before` is set, back from there (since 1.49).
+#[derive(Clone, Copy)]
+struct Span {
+    after: u64,
+    before: u64,
+}
+
+/// What the agent in terminal `terminal_id` has said in `span` of its
+/// session — see `crate::conversation`: the session its hooks named for
 /// the terminal's pane, for each agent ket can read. `wanted`, when set, is
 /// one of the background sessions its agent view lists instead, and
 /// `listed` whether it does. A Claude terminal whose own session has nothing
@@ -181,7 +192,7 @@ fn conversation(
     host: &Host,
     places: &Places,
     terminal_id: u64,
-    after: u64,
+    span: Span,
     wanted: &str,
     listed: bool,
 ) -> proto::Conversation {
@@ -204,7 +215,7 @@ fn conversation(
         let Some(transcript) = crate::conversation::Transcript::locate("claude", wanted) else {
             return unsupported("the session's transcript isn't there yet".to_owned());
         };
-        return read_conversation(terminal_id, wanted.to_owned(), &transcript, after);
+        return read_conversation(terminal_id, wanted.to_owned(), &transcript, span);
     }
     // Serialize the lookup with a confirmed Start fresh, so a read that
     // began on the old session cannot put it back after the clear.
@@ -306,7 +317,7 @@ fn conversation(
     };
     drop(last);
     match transcript {
-        Some(transcript) => read_conversation(terminal_id, session, &transcript, after),
+        Some(transcript) => read_conversation(terminal_id, session, &transcript, span),
         None => proto::Conversation {
             terminal_id,
             supported: true,
@@ -360,13 +371,12 @@ static LAST_READ: std::sync::LazyLock<
     std::sync::Mutex<std::collections::HashMap<String, LastRead>>,
 > = std::sync::LazyLock::new(Default::default);
 
-/// What `transcript` has said since cursor `after`, for terminal
-/// `terminal_id`'s phone.
+/// What `transcript` has said in `span`, for terminal `terminal_id`'s phone.
 fn read_conversation(
     terminal_id: u64,
     session: String,
     transcript: &crate::conversation::Transcript,
-    after: u64,
+    span: Span,
 ) -> proto::Conversation {
     let unsupported = |reason: String| proto::Conversation {
         terminal_id,
@@ -378,7 +388,11 @@ fn read_conversation(
     // shows once it is taken in.
     let queued = transcript.queued();
     let started_at_ms = transcript.started_at_ms().unwrap_or_default();
-    let read = transcript.read(after);
+    let read = if span.before > 0 {
+        transcript.read_before(span.before)
+    } else {
+        transcript.read(span.after)
+    };
     match read {
         Ok(chunk) => proto::Conversation {
             queued,
@@ -404,6 +418,7 @@ fn read_conversation(
                 .collect(),
             next: chunk.next,
             fresh: chunk.fresh,
+            first: chunk.first,
         },
         Err(error) => unsupported(format!("couldn't read the session: {error}")),
     }

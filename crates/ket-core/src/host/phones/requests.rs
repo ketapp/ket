@@ -284,9 +284,10 @@ fn expensive_cost(payload: &Payload) -> Option<u32> {
         Payload::GetDiff(_) => Some(4),
         // Files written to disk, and a hand-over that takes seconds.
         Payload::SendFiles(_) => Some(3),
-        // A first read takes the recent end of a transcript; the poll after
-        // it reads on from a cursor, which is a seek and usually nothing.
-        Payload::GetConversation(read) if read.after == 0 => Some(3),
+        // A first read takes the recent end of a transcript, and a read back
+        // the end of what came before; the poll after it reads on from a
+        // cursor, which is a seek and usually nothing.
+        Payload::GetConversation(read) if read.after == 0 || read.before > 0 => Some(3),
         Payload::GetConversation(_) => Some(1),
         // Typed into an agent, as a message is: cheap here, but not free.
         Payload::SendReview(_) => Some(1),

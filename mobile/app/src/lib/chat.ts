@@ -24,14 +24,48 @@ export type Pending = {
  * the paths the desktop listed under them, and how many images it carried. */
 export type Said = { words: string; images: number };
 
-/** Appends `more`, running an agent's reply on when it arrived in two reads. */
+/** Appends `more`, running an agent's reply on when it arrived in two reads.
+ * The reply run on keeps the row it had on screen: see `rowKey`. */
 export function join(before: Turn[], more: Turn[]): Turn[] {
   const last = before[before.length - 1];
   const [first, ...rest] = more;
   if (last && first && last.kind === Turn_Kind.ASSISTANT && first.kind === Turn_Kind.ASSISTANT) {
-    return [...before.slice(0, -1), { ...last, text: `${last.text}\n\n${first.text}` }, ...rest];
+    const run = { ...last, text: `${last.text}\n\n${first.text}` };
+    const shown = rowKeys.get(first) ?? rowKeys.get(last);
+    if (shown !== undefined) rowKeys.set(run, shown);
+    return [...before.slice(0, -1), run, ...rest];
   }
   return [...before, ...more];
+}
+
+/** Puts earlier turns, `older`, above the chat's, `turns`, as `join` runs a
+ * reply on. A run of tool lines `older` ends on joins the one the chat
+ * begins with, which keeps its row — see `grouped`. */
+export function prepend(older: Turn[], turns: Turn[]): Turn[] {
+  const head = turns[0];
+  const shown = head === undefined ? undefined : rowKeys.get(head);
+  if (shown !== undefined && head.kind === Turn_Kind.TOOL) {
+    let at = older.length;
+    while (at > 0 && older[at - 1].kind === Turn_Kind.TOOL) at -= 1;
+    if (at < older.length) rowKeys.set(older[at], shown);
+  }
+  return join(older, turns);
+}
+
+/** Each turn's row, numbered as it is first drawn. */
+const rowKeys = new WeakMap<Turn, string>();
+let rowsDrawn = 0;
+
+/** The list key of `turn`'s row: its own, however many turns go in above
+ * it, so the list holds what is being read in place as earlier ones load. */
+export function rowKey(turn: Turn): string {
+  let key = rowKeys.get(turn);
+  if (key === undefined) {
+    rowsDrawn += 1;
+    key = `t${rowsDrawn}`;
+    rowKeys.set(turn, key);
+  }
+  return key;
 }
 
 /** A message of yours as the conversation reads it back. */

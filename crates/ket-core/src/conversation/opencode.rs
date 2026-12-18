@@ -183,7 +183,13 @@ fn read_2(database: &Path, session: &str, after: u64) -> Result<Read_> {
     if next > 0 {
         next |= waiting << RETRY_SHIFT;
     }
-    Ok(Read_ { turns, next, fresh })
+    // As far back as the phone goes: OpenCode's sessions aren't read back.
+    Ok(Read_ {
+        turns,
+        next,
+        fresh,
+        first: 0,
+    })
 }
 
 /// The error an OpenCode 2 step ended on — the model refusing the
@@ -353,6 +359,7 @@ fn read_1(database: &Path, session: &str, after: u64) -> Result<Read_> {
             at => at * 1000 + next_skip.min(999),
         },
         fresh,
+        first: 0,
     })
 }
 

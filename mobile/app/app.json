@@ -16,7 +16,7 @@
       "icon": "./assets/ket.icon",
       "supportsTablet": true,
       "bundleIdentifier": "dev.ketapp.ket",
-      "buildNumber": "2",
+      "buildNumber": "3",
       "deploymentTarget": "17.0",
       "entitlements": {
         "keychain-access-groups": [
@@ -32,7 +32,8 @@
           "NSAllowsLocalNetworking": true
         },
         "NSMicrophoneUsageDescription": "ket uses the microphone when you tap the mic in a chat, to write what you say into your message.",
-        "NSSpeechRecognitionUsageDescription": "ket turns what you say into the words of your message, on this iPhone wherever it can."
+        "NSSpeechRecognitionUsageDescription": "ket turns what you say into the words of your message, on this iPhone wherever it can.",
+        "NSSupportsLiveActivities": true
       }
     },
     "android": {

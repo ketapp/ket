@@ -1183,11 +1183,26 @@ export class HostConnection {
   }
 
   /** Where the desktop sends this phone its notices while it is not
-   * connected (desktop 1.34) — see lib/push. The newest replaces the last. */
-  async registerPush(token: Uint8Array, environment: PushEnvironment, pushKey: Uint8Array, kinds: PushKind[]): Promise<void> {
+   * connected (desktop 1.34) — see lib/push. The newest replaces the last.
+   * `activity` is Apple's tokens for the Live Activity (desktop 1.50), empty
+   * when there are none — see lib/live-activity. */
+  async registerPush(
+    token: Uint8Array,
+    environment: PushEnvironment,
+    pushKey: Uint8Array,
+    kinds: PushKind[],
+    activity: { start: Uint8Array; token: Uint8Array },
+  ): Promise<void> {
     const reply = await this.send({
       case: 'registerPush',
-      value: create(RegisterPushSchema, { token, environment, pushKey, kinds }),
+      value: create(RegisterPushSchema, {
+        token,
+        environment,
+        pushKey,
+        kinds,
+        activityStartToken: activity.start,
+        activityToken: activity.token,
+      }),
     });
     if (reply.payload.case === 'error') throw new Error(reply.payload.value.message);
   }
@@ -1564,11 +1579,12 @@ export class HostConnection {
   }
 
   /** What the agent in a terminal has said since `after` — 0 for the recent
-   * end of its session. Ask again with the reply's `next` for what is new. */
-  async conversation(terminalId: bigint, after: bigint, session = ''): Promise<Conversation> {
+   * end of its session. Ask again with the reply's `next` for what is new.
+   * With `before`, a reply's `first`, what came before that instead (1.49). */
+  async conversation(terminalId: bigint, after: bigint, session = '', before = 0n): Promise<Conversation> {
     const reply = await this.send({
       case: 'getConversation',
-      value: create(GetConversationSchema, { terminalId, after, session }),
+      value: create(GetConversationSchema, { terminalId, after, session, before }),
     });
     if (reply.payload.case === 'conversation') return reply.payload.value;
     if (reply.payload.case === 'error' && reply.payload.value.code === ErrorCode.BACKPRESSURE) {

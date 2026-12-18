@@ -173,6 +173,13 @@
 // pull request named by number, which no worktree may have. Its agent is
 // the worktree's that has its branch, or one ket makes on that branch, and
 // the answer names that worktree (PullRequestCommentsHandedOver).
+// 1.49 lets a phone read a conversation back past where its first read
+// began (`GetConversation.before`), each reply saying where its turns begin
+// (`Conversation.first`), zero once they reach the session's start.
+// 1.50 adds the Live Activity: a phone gives the host Apple's tokens for it
+// with its push registration (`RegisterPush.activity_start_token`,
+// `RegisterPush.activity_token`) and asks for it as PUSH_KIND_ACTIVITY, and
+// the host keeps it current while the phone is away.
 
 syntax = "proto3";
 
@@ -959,6 +966,14 @@ message RegisterPush {
   bytes push_key = 3;
   // What to send. None sends nothing, as UnregisterPush does.
   repeated PushKind kinds = 4;
+  // Since 1.50. Apple's push-to-start token for ket's Live Activity: the
+  // host starts one with it when an agent gets to work while the phone is
+  // away. Empty when the phone has none.
+  bytes activity_start_token = 5;
+  // Since 1.50. The update token of the Live Activity on the phone that
+  // follows this host: the host keeps it current with it, and ends it. Empty
+  // when none is showing.
+  bytes activity_token = 6;
 }
 
 // Since 1.34. Stops notifications to this phone. Answered with Ack.
@@ -984,6 +999,9 @@ enum PushKind {
   PUSH_KIND_CHECKS = 3;
   // Since 1.38. An agent's plan ran out mid-task, or its limit has reset.
   PUSH_KIND_LIMITS = 4;
+  // Since 1.50. The Live Activity: how many agents on the host are waiting,
+  // failed, running or unread, on the Lock Screen and in CarPlay.
+  PUSH_KIND_ACTIVITY = 5;
 }
 
 // Since 1.28. A session whose prompt cache has gone cold: its next prompt
@@ -1337,6 +1355,11 @@ message GetConversation {
   // Since 1.21. One of the terminal's agent view sessions, by Claude's
   // session id, instead of the terminal's own.
   string session = 3;
+  // Since 1.49. Set to a reply's `first`: the turns before that point
+  // instead, the recent end of what came before it, as a first read takes
+  // the session's. `after` is not read, and the reply's `next` means
+  // nothing.
+  uint64 before = 4;
 }
 
 message Conversation {
@@ -1362,6 +1385,10 @@ message Conversation {
   // Since 1.41. When the session began, Unix milliseconds: its transcript's
   // creation. Zero when the desktop can't tell, as for OpenCode's.
   uint64 started_at_ms = 9;
+  // Since 1.49, on a first read, a fresh one and one `before`: where these
+  // turns begin in the session, to ask for the ones before with `before`.
+  // Zero when they reach its start, as OpenCode's always say.
+  uint64 first = 10;
 }
 
 message Turn {

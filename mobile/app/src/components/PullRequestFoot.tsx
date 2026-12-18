@@ -1,5 +1,6 @@
 // A pull request's actions from a screen's foot: its first thing to do —
-// its failed checks or its review comments handed to the agent, or the merge.
+// its failed checks or its review comments handed to the agent, or the merge,
+// or for a draft, marking it ready for review where the merge would be.
 // The worktree's screen docks it, and so does the pull request's own, opened
 // by number too, which has no agent to hand work to. The rest of what a pull
 // request allows, opening it on GitHub too, waits in the menu.
@@ -166,8 +167,8 @@ export function footShown(pr: PullRequestSummary, actions: PullRequestActions): 
 
 /** What the foot leads with for a pull request that allows `can`, by the
  * key the menu has it under: the menu beside the foot leaves that one out. */
-export function footLead(can: PrActions): 'fix' | 'address' | 'merge' | null {
-  return can.fix ? 'fix' : can.address ? 'address' : can.merge ? 'merge' : null;
+export function footLead(can: PrActions): 'fix' | 'address' | 'merge' | 'ready' | null {
+  return can.fix ? 'fix' : can.address ? 'address' : can.merge ? 'merge' : can.ready ? 'ready' : null;
 }
 
 /** The foot of a screen showing an open pull request. */
@@ -182,7 +183,7 @@ export function PullRequestFoot({
   at: PullRequestAt;
   actions: PullRequestActions;
 }) {
-  const { can, busy, handOver, mergeWith, merged } = actions;
+  const { can, busy, handOver, act, mergeWith, merged } = actions;
   const phase = merged ? 'merged' : busy === 'merge' ? 'merging' : 'idle';
 
   // How to merge: asked in a menu the button grows into, unless the phone
@@ -225,7 +226,13 @@ export function PullRequestFoot({
             icon: <Comment size={16} color={t.onAccent} />,
             onPress: () => void handOver('comments', () => conn.addressComments(worktreeId)),
           }
-        : null;
+        : key === 'ready'
+          ? {
+              title: busy === 'ready' ? 'Marking ready…' : 'Ready for review',
+              icon: <Check size={16} color={t.onAccent} />,
+              onPress: () => void act('ready', () => conn.readyPullRequest(at)),
+            }
+          : null;
   // The merge, named for the way it goes when the phone remembers one.
   const mergeTitle = usual ? usual.label : 'Merge pull request';
   const mergeIcon = usual ? <WayIcon way={usual.way} size={16} color={t.onAccent} /> : <Merge size={16} color={t.onAccent} />;

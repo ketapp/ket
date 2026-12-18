@@ -110,6 +110,7 @@ fn rig() -> Rig {
         pushes: Mutex::new(HashMap::new()),
         push_settings: Mutex::new(push::Settings::from_config(&Default::default())),
         notices: Mutex::new(notices::Notices::default()),
+        live_activities: Mutex::default(),
         blackout: Mutex::default(),
     });
     let own = Target {
@@ -841,7 +842,7 @@ fn a_confirmed_fresh_session_shows_an_empty_chat_until_its_transcript_exists() {
             Payload::GetConversation(proto::GetConversation {
                 terminal_id: id,
                 after,
-                session: String::new(),
+                ..Default::default()
             }),
         );
         let Some(Payload::Conversation(conversation)) = reply.payload else {
@@ -969,7 +970,7 @@ fn attaching_after_start_fresh_reads_the_background_session() {
             Payload::GetConversation(proto::GetConversation {
                 terminal_id: id,
                 after: 0,
-                session: String::new(),
+                ..Default::default()
             }),
         );
         let Some(Payload::Conversation(conversation)) = reply.payload else {
@@ -2406,7 +2407,7 @@ fn answering_a_prompt_that_is_not_there_says_why() {
         Payload::GetConversation(proto::GetConversation {
             terminal_id: id,
             after: 0,
-            session: String::new(),
+            ..Default::default()
         }),
     )
     .payload

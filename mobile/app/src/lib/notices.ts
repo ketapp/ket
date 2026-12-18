@@ -27,6 +27,7 @@ import { agentOf, agentTerminal, everyWorktree } from './activity';
 import { connection, type HostConnection } from './connection';
 import { showOverWorktrees } from './layout';
 import { isOver, limitWords, resetWords, stoppedAt } from './limits';
+import { endUnpaired, showActivity, startLiveActivity } from './live-activity';
 import { type Pushed, forgetToken, pushable, pushedOf, pushedPath, syncPush } from './push';
 import { DEFAULT_NOTIFY, type NotifyConfig, getNotify, listHosts, saveNotify } from './store';
 import { agentLabel } from './theme';
@@ -104,9 +105,13 @@ function wanted() {
 }
 
 /** Tells every connected desktop what this phone wants pushed, after a
- * switch changed or iOS handed out a new token. */
+ * switch changed or iOS handed out a new token. The Live Activity follows
+ * the same switch. */
 function tellDesktops(): void {
-  for (const conn of followed) void syncPush(conn, wanted());
+  for (const conn of followed) {
+    void syncPush(conn, wanted());
+    showActivity(conn);
+  }
 }
 
 async function ask(): Promise<boolean> {
@@ -306,6 +311,7 @@ async function take(conn: HostConnection, named: boolean): Promise<void> {
  * telling the desktop what to push, taking back what it pushed, the badge. */
 async function look(conn: HostConnection, named: boolean): Promise<void> {
   void syncPush(conn, wanted());
+  showActivity(conn);
   void clearPushed(conn);
   await take(conn, named);
   await refreshBadge();
@@ -422,6 +428,8 @@ export function startNotices(): void {
       tellDesktops();
     });
   }
+  // The Live Activity's tokens too — see lib/live-activity.ts.
+  startLiveActivity({ connections: () => followed, on: () => wanted().on, changed: tellDesktops });
 }
 
 /** Follows the paired desktops' snapshots for news, and opens what a tapped
@@ -444,6 +452,7 @@ export function useNoticeFollowing(ready: boolean): void {
           const next = hosts.map((host) => host.id).join(',');
           if (next === ids) return;
           ids = next;
+          endUnpaired(hosts.map((host) => host.id));
           offs.forEach((off) => off());
           const conns = hosts.map((host) => connection(host));
           followed = conns;

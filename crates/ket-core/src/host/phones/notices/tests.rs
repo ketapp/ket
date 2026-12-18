@@ -249,6 +249,8 @@ fn a_phone_from_before_limits_hears_a_stop_as_a_failure_and_no_reset() {
             key: [9; 32],
             kinds,
             registered_at: 0,
+            activity_start_token: Vec::new(),
+            activity_token: Vec::new(),
         }
         .wants(kind)
     };

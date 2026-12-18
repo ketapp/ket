@@ -88,7 +88,8 @@ pub(in crate::host) struct Delivery {
     pub(in crate::host) device: Vec<u8>,
     /// The token it was sealed for, to drop it by if Apple has retired it.
     pub(in crate::host) token: Vec<u8>,
-    body: String,
+    /// The push service's request, as JSON.
+    pub(super) body: String,
 }
 
 /// What became of a post.
@@ -172,7 +173,7 @@ fn wrap(
     collapse: &str,
     thread: &str,
 ) -> Result<Delivery, String> {
-    let sealed = seal(&registration.key, payload.to_string().as_bytes())?;
+    let sealed = seal(&registration.key, INFO, payload.to_string().as_bytes())?;
     let body = json!({
         "token": hex(&registration.token),
         "environment": match registration.environment {
@@ -298,12 +299,12 @@ fn service_error(body: &str) -> Option<String> {
 /// Whether anything can be sealed to `key`: not a low-order point, whose
 /// shared secret would be all zeros.
 pub(in crate::host) fn sealable(key: &[u8; 32]) -> bool {
-    seal(key, &[]).is_ok()
+    seal(key, INFO, &[]).is_ok()
 }
 
-/// `plaintext` sealed to `key`: the encapsulated key, then the ciphertext,
-/// as base64.
-fn seal(key: &[u8; 32], plaintext: &[u8]) -> Result<String, String> {
+/// `plaintext` sealed to `key` for the use `info` names: the encapsulated
+/// key, then the ciphertext, as base64.
+pub(super) fn seal(key: &[u8; 32], info: &[u8], plaintext: &[u8]) -> Result<String, String> {
     type Suite = X25519HkdfSha256;
     let recipient = <Suite as Kem>::PublicKey::from_bytes(key)
         .map_err(|error| format!("a phone's push key won't load: {error:?}"))?;
@@ -312,7 +313,7 @@ fn seal(key: &[u8; 32], plaintext: &[u8]) -> Result<String, String> {
         hpke::single_shot_seal::<ChaCha20Poly1305, HkdfSha256, Suite, _>(
             &OpModeS::Base,
             &recipient,
-            INFO,
+            info,
             plaintext,
             &[],
             &mut rng,
@@ -331,6 +332,6 @@ fn digest(host: &[u8; 16], name: &str) -> String {
     hex(&context.finish().as_ref()[..16])
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

@@ -41,8 +41,13 @@ const FIRST_READ_BYTES: u64 = 2 * 1024 * 1024;
 /// its cursor all the way to end-of-file, however far that is.
 const INCREMENTAL_READ_BYTES: u64 = 2 * 1024 * 1024;
 
-/// Most turns a first read returns.
+/// Most turns a first read returns, and a read back from where one began.
 const FIRST_TURNS: usize = 200;
+
+/// Most windows of [`FIRST_READ_BYTES`] a read back looks through for a
+/// turn: what lies between turns is mostly tool output, and a read that
+/// found none would only have the phone ask again.
+const BEFORE_WINDOWS: u32 = 8;
 
 /// Longest text one turn carries; the rest is cut with an ellipsis.
 const TURN_TEXT_MAX: usize = 8_000;
@@ -125,6 +130,10 @@ pub struct Read_ {
     /// shrunk under the offset it was given, or one that has run on further
     /// past it than a first read looks — so the caller drops what it had.
     pub fresh: bool,
+    /// Where these turns begin in the session: the start of the first record
+    /// read, `0` when that is the session's own start. Asked for as `before`,
+    /// it reads back from there — see [`Transcript::read_before`].
+    pub first: u64,
 }
 
 /// An agent's session, wherever that agent keeps it.
@@ -196,6 +205,18 @@ impl Transcript {
             Self::Codex(path) => codex::read(path, after),
             Self::Grok(path) => grok::read(path, after),
             Self::OpenCode { database, session } => opencode::read(database, session, after),
+        }
+    }
+
+    /// The turns before `before`, a read's [`Read_::first`]: the recent end
+    /// of what precedes it, as a first read takes the session's. Nothing for
+    /// OpenCode, whose first read is as far back as the phone goes.
+    pub fn read_before(&self, before: u64) -> Result<Read_> {
+        match self {
+            Self::Claude(path) => read_before_with(path, before, claude::turns_of),
+            Self::Codex(path) => read_before_with(path, before, codex::turns_of),
+            Self::Grok(path) => read_before_with(path, before, grok::turns_of),
+            Self::OpenCode { .. } => Ok(Read_::default()),
         }
     }
 
@@ -330,20 +351,13 @@ fn read_with(
     } else {
         0
     };
-    let mut turns = Vec::new();
-    for line in bytes[begin..end].split(|&b| b == b'\n') {
-        if line.is_empty() {
-            continue;
-        }
-        if let Ok(record) = serde_json::from_slice::<serde_json::Value>(line) {
-            let from = turns.len();
-            parse(&record, &mut turns);
-            dated(&mut turns, from, claude::dated(&record).unwrap_or_default());
-        }
-    }
-    if fresh && turns.len() > FIRST_TURNS {
-        turns.drain(..turns.len() - FIRST_TURNS);
-    }
+    let at = start + begin as u64;
+    let (mut turns, cuts) = parse_records(&bytes[begin..end], at, parse);
+    let first = if fresh {
+        keep_recent(&mut turns, &cuts, at)
+    } else {
+        at
+    };
     // If a single record exceeds the whole budget, no newline was found at
     // all: advance past the examined fragment anyway, so a phone's repeated
     // polling cannot get stuck re-reading the same oversized record forever.
@@ -354,7 +368,125 @@ fn read_with(
     } else {
         start + end as u64
     };
-    Ok(Read_ { turns, next, fresh })
+    Ok(Read_ {
+        turns,
+        next,
+        fresh,
+        first,
+    })
+}
+
+/// The turns before `before` in the session at `path`: whole records from
+/// the [`FIRST_READ_BYTES`] before it, each through `parse`, the last
+/// [`FIRST_TURNS`] of them kept. A window that holds no turn reads on back,
+/// up to [`BEFORE_WINDOWS`] of them.
+fn read_before_with(
+    path: &Path,
+    before: u64,
+    parse: fn(&serde_json::Value, &mut Vec<Turn>),
+) -> Result<Read_> {
+    let mut file = std::fs::File::open(path).map_err(|e| KetError::io(path, e))?;
+    let length = file.metadata().map_err(|e| KetError::io(path, e))?.len();
+    let mut before = before.min(length);
+    for _ in 0..BEFORE_WINDOWS {
+        if before == 0 {
+            break;
+        }
+        let start = before.saturating_sub(FIRST_READ_BYTES);
+        file.seek(SeekFrom::Start(start))
+            .map_err(|e| KetError::io(path, e))?;
+        let mut bytes = Vec::new();
+        Read::by_ref(&mut file)
+            .take(before - start)
+            .read_to_end(&mut bytes)
+            .map_err(|e| KetError::io(path, e))?;
+        // Whole lines only, as a first read takes them: `before` is where a
+        // record begins, and a window that began mid-record skips it.
+        let end = bytes
+            .iter()
+            .rposition(|&b| b == b'\n')
+            .map_or(0, |at| at + 1);
+        let begin = if start > 0 {
+            bytes[..end]
+                .iter()
+                .position(|&b| b == b'\n')
+                .map_or(end, |at| at + 1)
+        } else {
+            0
+        };
+        let at = start + begin as u64;
+        let (mut turns, cuts) = parse_records(&bytes[begin..end], at, parse);
+        let first = keep_recent(&mut turns, &cuts, at);
+        if !turns.is_empty() || first == 0 {
+            return Ok(Read_ {
+                turns,
+                first,
+                ..Read_::default()
+            });
+        }
+        // A window inside one record longer than it, a picture's or a long
+        // tool output's, holds no record whole: read on back past it, as a
+        // read forward does.
+        before = if first < before { first } else { start };
+    }
+    Ok(Read_ {
+        first: before,
+        ..Read_::default()
+    })
+}
+
+/// The turns whole records in `bytes` make, each through `parse`, and the
+/// records a read may begin at without cutting a turn in two: where each
+/// that starts a turn of its own begins in the session — `bytes` beginning
+/// at `at` — with how many turns came before it.
+fn parse_records(
+    bytes: &[u8],
+    at: u64,
+    parse: fn(&serde_json::Value, &mut Vec<Turn>),
+) -> (Vec<Turn>, Vec<(u64, usize)>) {
+    let mut turns: Vec<Turn> = Vec::new();
+    let mut cuts = Vec::new();
+    let mut offset = at;
+    for line in bytes.split(|&b| b == b'\n') {
+        let here = offset;
+        offset += line.len() as u64 + 1;
+        if line.is_empty() {
+            continue;
+        }
+        if let Ok(record) = serde_json::from_slice::<serde_json::Value>(line) {
+            let from = turns.len();
+            // One reply's words arrive as several records, joined into the
+            // turn before: a record that adds to it is no place to begin.
+            let last = turns.last().map(|turn| turn.text.len());
+            parse(&record, &mut turns);
+            dated(&mut turns, from, claude::dated(&record).unwrap_or_default());
+            let joined = from > 0 && turns.get(from - 1).map(|turn| turn.text.len()) != last;
+            if turns.len() > from && !joined {
+                cuts.push((here, from));
+            }
+        }
+    }
+    (turns, cuts)
+}
+
+/// Keeps the last [`FIRST_TURNS`] of `turns`, beginning at one of `cuts`,
+/// and says where the turns kept begin: `at`, the first record's start,
+/// when they all are.
+fn keep_recent(turns: &mut Vec<Turn>, cuts: &[(u64, usize)], at: u64) -> u64 {
+    if turns.len() <= FIRST_TURNS {
+        return at;
+    }
+    let cut = cuts
+        .iter()
+        .find(|(_, from)| turns.len() - from <= FIRST_TURNS)
+        .or(cuts.last());
+    match cut {
+        Some(&(begins, from)) => {
+            turns.drain(..from);
+            begins
+        }
+        None => at,
+    }
 }
 
 /// Gives the turns `turns[from..]` — what one record added — the time the

@@ -19,9 +19,10 @@ use crate::Result;
 use crate::host::{host_error, identity};
 
 /// The shortest and longest token taken, as the push service takes them.
-/// Apple's are 32 bytes and it says they may grow.
+/// Apple's device tokens are 32 bytes and it says they may grow; a Live
+/// Activity's run longer.
 const LEAST_TOKEN: usize = 32;
-const MOST_TOKEN: usize = 100;
+const MOST_TOKEN: usize = 128;
 
 /// One phone's registration.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +35,12 @@ pub(in crate::host) struct Registration {
     pub(in crate::host) kinds: Kinds,
     /// Unix seconds.
     pub(in crate::host) registered_at: u64,
+    /// Apple's push-to-start token for ket's Live Activity, protocol 1.50;
+    /// empty when the phone has none. See [`super::live_activity`].
+    pub(in crate::host) activity_start_token: Vec<u8>,
+    /// The update token of the Live Activity on the phone that follows this
+    /// Mac; empty while none is showing, or once this Mac has ended it.
+    pub(in crate::host) activity_token: Vec<u8>,
 }
 
 /// Which of Apple's push services the token belongs to.
@@ -60,11 +67,14 @@ pub(in crate::host) struct Kinds {
     /// An agent's plan ran out mid-task, or its limit has reset.
     #[serde(default)]
     pub(in crate::host) limits: bool,
+    /// The Live Activity, kept current while the phone is away.
+    #[serde(default)]
+    pub(in crate::host) activity: bool,
 }
 
 impl Kinds {
     fn any(self) -> bool {
-        self.waiting || self.finished || self.checks || self.limits
+        self.waiting || self.finished || self.checks || self.limits || self.activity
     }
 }
 
@@ -79,7 +89,7 @@ impl Registration {
         now: u64,
     ) -> std::result::Result<Option<Self>, &'static str> {
         if !(LEAST_TOKEN..=MOST_TOKEN).contains(&register.token.len()) {
-            return Err("a push token must be 32 to 100 bytes");
+            return Err("a push token must be 32 to 128 bytes");
         }
         let key: [u8; 32] = register
             .push_key
@@ -104,18 +114,30 @@ impl Registration {
                 Ok(proto::PushKind::Finished) => kinds.finished = true,
                 Ok(proto::PushKind::Checks) => kinds.checks = true,
                 Ok(proto::PushKind::Limits) => kinds.limits = true,
+                Ok(proto::PushKind::Activity) => kinds.activity = true,
                 _ => {}
             }
         }
         if !kinds.any() {
             return Ok(None);
         }
+        // A Live Activity token out of bounds is passed over rather than
+        // refused: refusing it would cost the phone its notices as well.
+        let activity = |token: &[u8]| {
+            if (LEAST_TOKEN..=MOST_TOKEN).contains(&token.len()) {
+                token.to_vec()
+            } else {
+                Vec::new()
+            }
+        };
         Ok(Some(Self {
             token: register.token.clone(),
             environment,
             key,
             kinds,
             registered_at: now,
+            activity_start_token: activity(&register.activity_start_token),
+            activity_token: activity(&register.activity_token),
         }))
     }
 }
@@ -132,6 +154,11 @@ struct Stored {
     key: String,
     kinds: Kinds,
     registered_at: u64,
+    /// Base64url, and absent when empty, as in a file from before 1.50.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    activity_start_token: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    activity_token: String,
 }
 
 /// The registrations in this data directory, for the devices still granted.
@@ -158,6 +185,9 @@ fn load_in(dir: &Path, granted: &[Vec<u8>]) -> Result<Pushes> {
                 key: B64.decode(&stored.key).ok()?.try_into().ok()?,
                 kinds: stored.kinds,
                 registered_at: stored.registered_at,
+                // One that won't read costs the activity, not the notices.
+                activity_start_token: B64.decode(&stored.activity_start_token).unwrap_or_default(),
+                activity_token: B64.decode(&stored.activity_token).unwrap_or_default(),
             };
             Some((device, registration))
         })
@@ -175,6 +205,8 @@ pub(in crate::host) fn save(pushes: &Pushes) -> Result<()> {
             key: B64.encode(registration.key),
             kinds: registration.kinds,
             registered_at: registration.registered_at,
+            activity_start_token: B64.encode(&registration.activity_start_token),
+            activity_token: B64.encode(&registration.activity_token),
         })
         .collect();
     // In a steady order, so an unchanged set writes an unchanged file.

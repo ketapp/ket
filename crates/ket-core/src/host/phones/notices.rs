@@ -473,7 +473,7 @@ fn still(notice: &mut Notice, snapshot: &proto::HostSnapshot) -> bool {
     }
 }
 
-fn activity_of(worktree: &proto::WorktreeSummary) -> Activity {
+pub(super) fn activity_of(worktree: &proto::WorktreeSummary) -> Activity {
     Activity::try_from(worktree.activity).unwrap_or(Activity::Quiet)
 }
 
@@ -573,7 +573,7 @@ fn agent_label(agent: &str) -> String {
 }
 
 /// `text` cut to `most` characters, with an ellipsis when it was longer.
-fn cut(text: &str, most: usize) -> String {
+pub(super) fn cut(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
         return text.to_owned();
     }

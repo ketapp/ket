@@ -51,6 +51,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { attachSections, type Source, Tray } from '../../../components/Attachments';
 import { AgentViewList, terminalAt } from '../../../components/AgentView';
 import { CantFind, Compacting, Outgoing, type OutgoingStatus, Status, Working } from '../../../components/ChatRows';
+import { EarlierFailed, EarlierSkeleton } from '../../../components/ChatEarlier';
 import { ChatStart } from '../../../components/ChatStart';
 import { EdgeOver } from '../../../components/EdgeOver';
 import { ChatBar, ChatJobs, ChatNote, type Tone } from '../../../components/ChatBar';
@@ -95,7 +96,7 @@ import { type Command, commandsFor, matching } from '../../../lib/commands';
 import { DesktopBusy, type HostConnection, type PromptAnswer, STARTING_FOR_MS } from '../../../lib/connection';
 import { copied } from '../../../lib/haptics';
 import { useHost, useHostState } from '../../../lib/hosts';
-import { carries, fits, grouped, join, type Pending, resumed, type Said, saidIn } from '../../../lib/chat';
+import { carries, fits, grouped, join, type Pending, prepend, resumed, rowKey, type Said, saidIn } from '../../../lib/chat';
 import { movedOff } from '../../../lib/claude-limits';
 import { handChoices, limitKey, pickAgent } from '../../../lib/limits';
 import { type Seed, reconcileTask, taskForTerminal } from '../../../lib/starting';
@@ -112,6 +113,9 @@ import { reasonOf, sentence } from '../../../lib/text';
  * often while the agent is working or a message is on its way. */
 const POLL_MS = 1500;
 const POLL_BUSY_MS = 700;
+
+/** Read backs in a row the chat asks for itself while its top stays near. */
+const AUTO_READS = 3;
 
 /** A cursor that reads the conversation from its beginning. Out here
  * because the React Compiler skips a component with a BigInt literal in it. */
@@ -198,11 +202,15 @@ const REPLIES = ['Continue', 'Looks good', 'Run the tests', 'Commit it'];
  * desktop's latest turns as it opened, and every one since — and one for
  * every chat ever opened grew for as long as the app ran. One let go opens
  * as a first visit does. */
-const kept = new Map<string, { turns: Turn[]; cursor: bigint; session: string }>();
+const kept = new Map<string, Kept>();
 const KEPT_CHATS = 12;
 
+/** A chat kept: its turns, the cursor to read on from, its session, and
+ * where its oldest turn begins there — see `firstAt`. */
+type Kept = { turns: Turn[]; cursor: bigint; session: string; first: bigint };
+
 /** Keeps `chat` as `key`'s, the newest, letting go of the oldest past KEPT_CHATS. */
-function keep(key: string, chat: { turns: Turn[]; cursor: bigint; session: string }): void {
+function keep(key: string, chat: Kept): void {
   kept.delete(key);
   kept.set(key, chat);
   if (kept.size > KEPT_CHATS) kept.delete(kept.keys().next().value as string);
@@ -456,11 +464,25 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
   const [snippets, setSnippets] = useState<{ name: string; body: string }[]>([]);
   const cursor = useRef(kept.get(keptKey)?.cursor ?? FROM_THE_START);
   const session = useRef(kept.get(keptKey)?.session ?? '');
+  // Where the oldest turn here begins in the session (1.49), to read back
+  // from; zero once it is the session's start, as an older desktop always
+  // says. While there is more, the top holds skeleton rows, or Try again.
+  const firstAt = useRef(kept.get(keptKey)?.first ?? FROM_THE_START);
+  const [more, setMore] = useState(() => (kept.get(keptKey)?.first ?? FROM_THE_START) > FROM_THE_START);
+  const [earlierFailed, setEarlierFailed] = useState(false);
+  const readingBack = useRef(false);
+  // Whether the top is within a screen: FlashList says so once each time it
+  // comes near, so a read back that leaves it near asks again (see below).
+  const nearTop = useRef(false);
+  const viewHeight = useRef(0);
+  // Read backs asked for that way before a finger moves the chat again: a
+  // few, so a scroll the list never reports can't read the whole session.
+  const readsLeft = useRef(AUTO_READS);
   // Kept with the cursor that produced it: a later read that moved the cursor
   // without new turns only leaves the kept cursor behind, over records that
   // make no turns, so reading on from it never repeats one.
   useEffect(() => {
-    if (turns.length > 0) keep(keptKey, { turns, cursor: cursor.current, session: session.current });
+    if (turns.length > 0) keep(keptKey, { turns, cursor: cursor.current, session: session.current, first: firstAt.current });
   }, [keptKey, turns]);
   const held = useRef(false);
   // The conversation's list, for scrolls to its end (see `toEnd`).
@@ -629,8 +651,12 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
         const restart = reply.fresh || reply.session !== session.current;
         session.current = reply.session;
         cursor.current = reply.next;
-        if (restart) setTurns(reply.turns);
-        else if (reply.turns.length > 0) {
+        if (restart) {
+          setTurns(reply.turns);
+          firstAt.current = reply.first;
+          setMore(reply.first > FROM_THE_START);
+          setEarlierFailed(false);
+        } else if (reply.turns.length > 0) {
           setTurns((before) => join(before, reply.turns));
           if (!atEnd.current) setFresh(true);
         }
@@ -725,6 +751,39 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
       };
     }, [conn, terminalId, tooOld, keptKey, background]),
   );
+
+  // Scrolled near the top: the turns before the oldest one here, put in
+  // above it. A chat started over meanwhile keeps the poll's read.
+  const readEarlier = useCallback(() => {
+    const from = firstAt.current;
+    if (!conn || readingBack.current || !(from > FROM_THE_START)) return;
+    readingBack.current = true;
+    const asked = session.current;
+    setEarlierFailed(false);
+    conn
+      .conversation(terminalId, FROM_THE_START, background, from)
+      .then((reply) => {
+        if (session.current !== asked || firstAt.current !== from) return;
+        if (!reply.supported || reply.session !== asked) {
+          setEarlierFailed(true);
+          return;
+        }
+        firstAt.current = reply.first;
+        setMore(reply.first > FROM_THE_START);
+        setTurns((after) => prepend(reply.turns, after));
+      })
+      .catch(() => setEarlierFailed(true))
+      .finally(() => {
+        readingBack.current = false;
+      });
+  }, [conn, terminalId, background]);
+  // Still near the top after a read back, or once the first read says there
+  // is more: the turns before those too, until the top is out of reach.
+  useEffect(() => {
+    if (!more || !nearTop.current || readsLeft.current === 0) return;
+    readsLeft.current -= 1;
+    readEarlier();
+  }, [turns, more, readEarlier]);
 
   // The desktop's saved snippets, as more chips over the composer: asked
   // each time the connection comes up, since asked while it was still
@@ -1274,7 +1333,7 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
   // ones it has on screen, and only the ones that differ (see TurnView).
   const rows = useMemo<Row[]>(() => {
     const marks = resumed(turns);
-    return [...grouped(turns).map(({ at, tools }) => ({ key: `t${at.toString()}`, at, tools, resumed: marks[at] || undefined })), FOOT_ROW];
+    return [...grouped(turns).map(({ at, tools }) => ({ key: rowKey(turns[at]), at, tools, resumed: marks[at] || undefined })), FOOT_ROW];
   }, [turns]);
   const scrollContext = useMemo(() => ({ lift, room }), [lift, room]);
   // Down to the very end, past the keyboard's lift and a card's room. The
@@ -1382,6 +1441,10 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
             // is made, so one read after the chat opened is taken to its end
             // by following it (see onContentSizeChange).
             initialScrollIndex={rows.length - 1}
+            // A screen from the top, what came before is asked for, and put
+            // in above without moving what is being read.
+            onStartReached={readEarlier}
+            onStartReachedThreshold={1}
             drawDistance={DRAW_AHEAD}
             renderScrollComponent={ChatScroll}
             ItemSeparatorComponent={Gap}
@@ -1426,6 +1489,8 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
               <Status text="Nothing in this session yet. What you and the agent say shows here." onCopy={copy} />
               <Button title="Open the terminal" onPress={openTerminal} />
             </View>
+          ) : more && turns.length > 0 ? (
+            earlierFailed ? <EarlierFailed onRetry={readEarlier} /> : <EarlierSkeleton />
           ) : startedAt > 0 && turns.length > 0 ? (
             <ChatStart at={startedAt} now={now} />
           ) : null}
@@ -1473,12 +1538,16 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
             // A tap in the conversation puts the keyboard away, and the draft
             // stays. With it up, a tap on a message or a button only does that.
             keyboardShouldPersistTaps="never"
+            onScrollBeginDrag={() => {
+              readsLeft.current = AUTO_READS;
+            }}
             onScroll={(e) => {
               const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
               // What is under a card waiting on you is not in view.
               const hidden = room.get();
               const end = contentOffset.y + layoutMeasurement.height - hidden >= contentSize.height - 48;
               atEnd.current = end;
+              nearTop.current = contentOffset.y < layoutMeasurement.height;
               if (end === away) setAway(!end);
               if (end && fresh) setFresh(false);
             }}
@@ -1487,10 +1556,14 @@ export function Chat({ started }: { started?: { host: string; terminal: string; 
             // Shrunk by what grows under it — a taller draft, a note — while
             // the newest turn was in view: kept in view. A card waiting on you
             // floats over it, kept clear by `room`.
-            onLayout={() => {
+            onLayout={(e) => {
+              viewHeight.current = e.nativeEvent.layout.height;
               if (atEnd.current) toEnd(false);
             }}
-            onContentSizeChange={() => {
+            onContentSizeChange={(_, height) => {
+              // At the end of a conversation shorter than two screens, its top
+              // is within one, though nothing has scrolled to say so.
+              if (atEnd.current) nearTop.current = height < 2 * viewHeight.current;
               if (atEnd.current) toEnd(false);
             }}
           />

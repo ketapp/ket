@@ -13,6 +13,28 @@ words; no internal names, no commit hashes. ket reads this file
 
 ## Unreleased
 
+### New
+
+- On your phone, a Live Activity shows how many agents on each Mac are
+  waiting on you, failed, running or unread, and which one needs you, on
+  the Lock Screen, in the Dynamic Island and on the CarPlay Dashboard. It
+  keeps up while the phone is locked, through the same end-to-end
+  encrypted pushes as notifications.
+
+### Improved
+
+- On your phone, a long chat loads its earlier messages as you scroll up,
+  where it used to stop at the most recent part. The time a chat started
+  shows once you reach its first message, rather than over wherever the
+  loaded part began.
+- On your phone, a draft pull request shows Ready for review where Merge
+  pull request would be, so you can tell it's a draft and mark it ready in
+  one press.
+
+### Fixed
+
+- On your phone, pressing Merge pull request no longer closes the app.
+
 ## 0.4.0 — 2026-12-12
 
 ### New

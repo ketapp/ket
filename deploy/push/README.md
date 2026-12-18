@@ -28,6 +28,16 @@ per address, counted per Cloudflare location.
 | `ciphertext` | The notification encrypted to the phone's push key, as base64, at most 3 KB. |
 | `collapse_id` | Optional, at most 64 visible ASCII characters. A newer notification with the same id replaces the older one. |
 | `thread_id` | Optional, the same rule. Groups notifications on the phone. |
+| `activity` | Optional. Sends to ket's Live Activity instead of as a notification; `token` is then the activity's update token, or the phone's push-to-start token for a start. See below. |
+
+`activity` is `{ "event", "timestamp", "priority", "host", "dismissal" }`:
+`event` is `start`, `update` or `end`; `timestamp` is when the Mac made it,
+in Unix seconds; `priority` is 10 for something that needs a person and 5
+otherwise; `host` (a start only) is the Mac's id as the phone names it;
+`dismissal` (an end only) is when the ended activity leaves the Lock Screen.
+The ciphertext becomes the activity's whole content state, which the
+phone's widget opens, so Apple sees the event and nothing the activity
+says. A start carries the generic alert "An agent is at work".
 
 What comes back, in terms the Mac acts on:
 

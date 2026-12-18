@@ -21,6 +21,7 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
 import type { HostConnection } from './connection';
+import { activitiesEnabled, activityTokens } from './live-activity';
 import { pushKey } from './store';
 
 /** Whether this phone can be sent pushes at all: ket's own app on an
@@ -109,6 +110,8 @@ function kindsOf(wanted: Wanted): PushKind[] {
   if (wanted.checks) kinds.push(PushKind.CHECKS);
   // A desktop from before 1.38 passes over a kind it does not know.
   if (wanted.limits) kinds.push(PushKind.LIMITS);
+  // The Live Activity (1.50), under iOS's own switch for ket's.
+  if (activitiesEnabled()) kinds.push(PushKind.ACTIVITY);
   return kinds;
 }
 
@@ -116,12 +119,20 @@ function kindsOf(wanted: Wanted): PushKind[] {
  * either changes, so a desktop that lost it hears it on the next connect. */
 const told = new Map<string, { session: number; said: string }>();
 const telling = new Set<string>();
+/** What came to be told while a desktop was being told: told after it, so
+ * a token that turned up mid-way isn't lost. The Mac keeps the Live
+ * Activity only through its token. */
+const again = new Map<string, Wanted>();
 
 /** Tells `conn`'s desktop where to push this phone's notices, or that it
  * shouldn't, once per session and whenever that changes. A no-op for a
  * desktop before 1.34, or one not connected. */
 export async function syncPush(conn: HostConnection, wanted: Wanted): Promise<void> {
-  if (!pushable || telling.has(conn.id)) return;
+  if (!pushable) return;
+  if (telling.has(conn.id)) {
+    again.set(conn.id, wanted);
+    return;
+  }
   const { status, hostMinor, upSince } = conn.state;
   if (status !== 'connected' || hostMinor < PUSH_MINOR || upSince === null) return;
   telling.add(conn.id);
@@ -131,18 +142,29 @@ export async function syncPush(conn: HostConnection, wanted: Wanted): Promise<vo
     // On, with no token for now: what the desktop has stays, rather than
     // taking back a registration that still works.
     if (kinds.length > 0 && !found) return;
+    // The activity's tokens are told like the phone's: a new one again.
+    const activity = kinds.includes(PushKind.ACTIVITY) ? activityTokens(conn.id) : { start: '', token: '' };
     const said = found
-      ? [toBase64Url(found.token), found.environment, toBase64Url(found.key), kinds.join(',')].join('|')
+      ? [toBase64Url(found.token), found.environment, toBase64Url(found.key), kinds.join(','), activity.start, activity.token].join('|')
       : 'off';
     const was = told.get(conn.id);
     if (was?.session === upSince && was.said === said) return;
-    if (found) await conn.registerPush(found.token, found.environment, found.key, kinds);
-    else await conn.unregisterPush();
+    if (found) {
+      await conn.registerPush(found.token, found.environment, found.key, kinds, {
+        start: hexBytes(activity.start) ?? new Uint8Array(),
+        token: hexBytes(activity.token) ?? new Uint8Array(),
+      });
+    } else {
+      await conn.unregisterPush();
+    }
     told.set(conn.id, { session: upSince, said });
   } catch {
     // The session ended, or the desktop refused: tried again on the next look.
   } finally {
     telling.delete(conn.id);
+    const next = again.get(conn.id);
+    again.delete(conn.id);
+    if (next) void syncPush(conn, next);
   }
 }
 

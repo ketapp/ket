@@ -89,6 +89,15 @@ export function startLock(): void {
   });
 }
 
+/** Whether ket's own lock is up, or will be when the app comes back: what
+ * Siri honours, since it reads and acts without the lock screen. Not yet
+ * passed since launch counts as up, as does a launch Siri made without a
+ * screen, where the lock never started. */
+export function lockUp(afterMs: number): boolean {
+  if (!state.ready || state.locked) return true;
+  return awayAt !== null && Date.now() - awayAt >= afterMs;
+}
+
 export function useLock(): LockState {
   const [, redraw] = useState(0);
   useEffect(() => {

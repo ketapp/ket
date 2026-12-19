@@ -421,8 +421,9 @@ export class HostConnection {
 
   /** Keeps `remote` if anything comes from the desktop within PROBE_MS —
    * the answer to the snippets, the cheapest thing to ask, or whatever it
-   * sent meanwhile — and otherwise drops it and dials again. */
-  private probe(remote: Remote): void {
+   * sent meanwhile — and otherwise drops it and dials again. `done` once
+   * it knows. */
+  private probe(remote: Remote, done = () => {}): void {
     const heard = this.heard;
     let settled = false;
     const settle = (works: boolean) => {
@@ -430,12 +431,22 @@ export class HostConnection {
       settled = true;
       clearTimeout(timer);
       if (!works && this.remote === remote && !this.closed) this.redial(remote);
+      done();
     };
     const timer = setTimeout(() => settle(this.heard > heard), PROBE_MS);
     this.request({ case: 'getSnippets', value: create(GetSnippetsSchema, {}) }, '', PROBE_MS).then(
       () => settle(true),
       () => settle(this.heard > heard),
     );
+  }
+
+  /** Probes a session kept from before, as coming back to the front does,
+   * for Siri, which asks while ket stays in the background (lib/siri.ts).
+   * Resolves once the session is known to work, or is being dialled again. */
+  check(): Promise<void> {
+    const remote = this.remote;
+    if (!remote || this.status !== 'connected') return Promise.resolve();
+    return new Promise((resolve) => this.probe(remote, resolve));
   }
 
   /** Ends `remote` to dial again at once, which is not a failure to show. */

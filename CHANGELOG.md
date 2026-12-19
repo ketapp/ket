@@ -20,6 +20,10 @@ words; no internal names, no commit hashes. ket reads this file
   the Lock Screen, in the Dynamic Island and on the CarPlay Dashboard. It
   keeps up while the phone is locked, through the same end-to-end
   encrypted pushes as notifications.
+- Ask Siri what's waiting on ket, allow or deny a prompt, hear an agent's
+  last reply or send it a message, start a task in a project or add a note
+  to its backlog, hands-free from CarPlay or AirPods. Allowing a prompt and
+  starting a task always read back what you said and ask first.
 
 ### Improved
 
@@ -34,6 +38,9 @@ words; no internal names, no commit hashes. ket reads this file
 ### Fixed
 
 - On your phone, pressing Merge pull request no longer closes the app.
+- On your phone, Codex asking before it types into a command it left
+  running can be answered there, showing what it would type. It used to
+  send you to the terminal for every one.
 
 ## 0.4.0 — 2026-12-12
 

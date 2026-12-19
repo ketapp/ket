@@ -723,9 +723,9 @@ impl Host {
     }
 
     /// [`Host::answer_prompt`], for keys that can depend on what the screen
-    /// shows: `keys_for` is also given the bottom
-    /// [`crate::screen::DIALOG_ROWS`] rows, read under the same locks if it
-    /// asks for them — Grok's menu, whose digits change with the prompt.
+    /// shows: `keys_for` is also given the screen's rows, read under the
+    /// same locks if it asks for them — Grok's menu, whose digits change
+    /// with the prompt, or whether Codex's is still the one up.
     pub(super) fn answer_prompt_on_screen(
         &self,
         id: u64,
@@ -744,7 +744,7 @@ impl Host {
         let rows = || {
             entry
                 .terminal
-                .with_term(|term| crate::screen::bottom_rows(term, crate::screen::DIALOG_ROWS))
+                .with_term(|term| crate::screen::bottom_rows(term, usize::MAX))
         };
         let keys = keys_for(&pane.agent, &current.tool, &rows)?;
         // Nothing to press is nothing known to press.

@@ -52,12 +52,17 @@ pub(super) fn answer_keys(
 ///
 /// Its hooks name the prompt `Bash` for a command (a network request
 /// included), `apply_patch` for a file edit and `request_permissions` for
-/// more sandbox access — each with a `y` option. `a` is pressed only for a
-/// file edit, whose menu always has it; a command's menu offers it only
-/// sometimes. `write_stdin` and MCP tools are left to the terminal.
+/// more sandbox access — each with a `y` option — and `write_stdin` for
+/// typing into a command it left running (0.174: Yes, proceed `y`, or Escape,
+/// and nothing else). `a` is pressed only for a file edit, whose menu always
+/// has it; a command's menu offers it only sometimes. MCP tools are left to
+/// the terminal.
 fn codex_keys(tool: &str, choice: proto::answer::Choice) -> Option<&'static [u8]> {
     use proto::answer::Choice;
-    if !matches!(tool, "Bash" | "apply_patch" | "request_permissions") {
+    if !matches!(
+        tool,
+        "Bash" | "apply_patch" | "request_permissions" | "write_stdin"
+    ) {
         return None;
     }
     match choice {
@@ -126,6 +131,13 @@ pub(super) const READ_OFF_MENU: &[u8] = &[];
 /// Refused rather than guessed: no menu on screen is a prompt that has
 /// moved on, and a menu without the option asked for — a chained command
 /// has no Always allow — is said so.
+///
+/// Codex's `write_stdin` prompt is pressed only while it is the one up — see
+/// [`codex_typing_shown`]: Codex reports nothing once it is answered at the
+/// desk, so the phone can still be showing it, and its `y` would land in the
+/// message box, its Escape stop the turn.
+///
+/// `rows` is the whole screen; Grok's menu is read from its foot.
 pub(super) fn answer_on_screen(
     agent: &str,
     tool: &str,
@@ -133,12 +145,35 @@ pub(super) fn answer_on_screen(
     rows: &dyn Fn() -> Vec<String>,
 ) -> Result<Vec<u8>, AnswerRefused> {
     let keys = answer_keys(agent, tool, choice).ok_or(AnswerRefused::Unknown)?;
-    if !crate::agents::harness(agent).eq_ignore_ascii_case("grok") {
+    let harness = crate::agents::harness(agent);
+    if harness.eq_ignore_ascii_case("codex") && tool == "write_stdin" {
+        let shown = codex_typing_shown(&rows());
+        return shown.then(|| keys.to_vec()).ok_or(AnswerRefused::Changed);
+    }
+    if !harness.eq_ignore_ascii_case("grok") {
         return Ok(keys.to_vec());
     }
-    let menu = crate::screen::grok_permission_menu(&rows()).ok_or(AnswerRefused::Changed)?;
+    let rows = rows();
+    let foot = &rows[rows.len().saturating_sub(crate::screen::DIALOG_ROWS)..];
+    let menu = crate::screen::grok_permission_menu(foot).ok_or(AnswerRefused::Changed)?;
     let digit = grok_pick(&menu, choice).ok_or(AnswerRefused::NotOffered)?;
     Ok(vec![b'0' + digit])
+}
+
+/// Whether the screen's `rows` show Codex asking to type into a command it
+/// left running (0.174): the last of its approval titles on screen is "Would
+/// you like to send input to terminal …?", with Yes, proceed under it. The
+/// title heads the prompt, above the input, which can run on for rows, so it
+/// is looked for on the whole screen. Another prompt up in front of it — a
+/// subagent's command — has its own title, and is not answered for it.
+fn codex_typing_shown(rows: &[String]) -> bool {
+    let title = rows.iter().rposition(|row| {
+        row.contains("Would you like to") || row.contains("Do you want to approve")
+    });
+    title.is_some_and(|at| {
+        rows[at].contains("send input to")
+            && rows[at..].iter().any(|row| row.contains("1. Yes, proceed"))
+    })
 }
 
 /// The digit of the option in Grok's `menu` that answers with `choice`.
@@ -198,3 +233,6 @@ pub(super) fn answers_offer(keys: &[u8], rows: &dyn Fn() -> Vec<String>) -> bool
 pub(super) fn is_interrupt(bytes: &[u8]) -> bool {
     matches!(bytes, [0x03] | [0x1b])
 }
+
+#[cfg(test)]
+mod tests;

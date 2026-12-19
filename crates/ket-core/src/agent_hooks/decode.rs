@@ -589,6 +589,8 @@ pub(super) fn permission_question(payload: &serde_json::Value) -> Option<Permiss
         "WebFetch" => field("url"),
         "WebSearch" => field("query"),
         "Grep" | "Glob" => field("pattern"),
+        // Codex typing into a command it left running: what it would type.
+        "write_stdin" => field("chars"),
         // What a row can say about a question or a plan in one line: the
         // first question, or the plan's title.
         "AskUserQuestion" | CODEX_ASK_TOOL => input

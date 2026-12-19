@@ -406,6 +406,33 @@ fn an_ask_or_no_ruling_leaves_the_event_as_it_was() {
 }
 
 #[test]
+fn codex_asking_to_type_into_a_running_command_names_what_it_would_type() {
+    // Codex 0.174's PermissionRequest for `write_stdin`
+    // (`core/src/tools/approvals.rs`), trimmed to what is read.
+    let envelope = serde_json::json!({
+        "agent": "codex", "worktree": "wt-1", "pane": "pane-1", "token": "t",
+        "payload": {
+            "hook_event_name": "PermissionRequest",
+            "session_id": "s-1",
+            "tool_name": "write_stdin",
+            "tool_input": {
+                "session_id": 88447,
+                "chars": "{\"tool\":\"get_launch\"}\n",
+                "tty": true,
+            },
+        },
+    });
+    let report = decoded(&envelope);
+    assert_eq!(report.event, HookEvent::PermissionRequest);
+    let question = report.question.expect("a prompt");
+    assert_eq!(question.tool, "write_stdin");
+    assert_eq!(
+        question.subject.as_deref(),
+        Some("{\"tool\":\"get_launch\"}")
+    );
+}
+
+#[test]
 fn the_script_reports_to_the_port_it_was_launched_with() {
     let home = Home::new("port");
     let listener = Listener::start("window".to_owned()).unwrap();

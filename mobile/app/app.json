@@ -96,7 +96,12 @@
     ],
     "experiments": {
       "typedRoutes": false,
-      "reactCompiler": true
+      "reactCompiler": true,
+      "inlineModules": {
+        "watchedDirectories": [
+          "modules/ket-siri"
+        ]
+      }
     }
   }
 }
